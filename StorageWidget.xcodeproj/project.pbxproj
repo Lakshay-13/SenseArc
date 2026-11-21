@@ -1,0 +1,443 @@
+// !$*UTF8*$!
+{
+	archiveVersion = 1;
+	classes = {
+	};
+	objectVersion = 77;
+	objects = {
+
+/* Begin PBXBuildFile section */
+		03BC4BA206D09616873377CA /* WallpaperPalette.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0347C388DA09F530CA4E13AB /* WallpaperPalette.swift */; };
+		079AA05CBBA1B62BED652DCB /* DiskArc.icon in Resources */ = {isa = PBXBuildFile; fileRef = D1DED097C70E4552F73338AA /* DiskArc.icon */; };
+		1AFD02ABA0B14C17724B8905 /* StorageWidgetApp.swift in Sources */ = {isa = PBXBuildFile; fileRef = 30917907A2C75071B42805C2 /* StorageWidgetApp.swift */; };
+		1E12D533AF38567766537A63 /* StorageWidgetTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 56AEBEAF18855C2111FA13A8 /* StorageWidgetTests.swift */; };
+		1E14231664B79109A6516F08 /* Drive.swift in Sources */ = {isa = PBXBuildFile; fileRef = C3B8150EAD76682CC9BEF52B /* Drive.swift */; };
+		229363A54FA6F09A14D05BF0 /* Appearance.swift in Sources */ = {isa = PBXBuildFile; fileRef = 18F140E95B5DDE69A593E639 /* Appearance.swift */; };
+		319E6410F64218F44D8AA3D7 /* Appearance.swift in Sources */ = {isa = PBXBuildFile; fileRef = 18F140E95B5DDE69A593E639 /* Appearance.swift */; };
+		443E418566B10BEC6A86DD45 /* DriveScanner.swift in Sources */ = {isa = PBXBuildFile; fileRef = 8FDF661573C3F9356E3E31B1 /* DriveScanner.swift */; };
+		4DF925FF1898660E99F85EE0 /* DriveScanner.swift in Sources */ = {isa = PBXBuildFile; fileRef = 8FDF661573C3F9356E3E31B1 /* DriveScanner.swift */; };
+		735CC7DFBBB0AF66A0F3AC1D /* WidgetView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 48A6F96DD270139AC3BDAC43 /* WidgetView.swift */; };
+		8FEE9BE58BA74912A859967C /* DiskArcMark.swift in Sources */ = {isa = PBXBuildFile; fileRef = D9D5156C637E4F78A3DE9B7F /* DiskArcMark.swift */; };
+		AB55DA7320A145E0A514D682 /* DiskArcMark.swift in Sources */ = {isa = PBXBuildFile; fileRef = D9D5156C637E4F78A3DE9B7F /* DiskArcMark.swift */; };
+		C6D85F36A0A0E3D94436F686 /* AppearanceView.swift in Sources */ = {isa = PBXBuildFile; fileRef = D82B7DA148AA576904B60621 /* AppearanceView.swift */; };
+		CF124FB418E15A1D8A7065D3 /* StorageMonitor.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0F7935360362A87B2031F5AD /* StorageMonitor.swift */; };
+		DB1891C06D7E71EFF5F98CC7 /* Drive.swift in Sources */ = {isa = PBXBuildFile; fileRef = C3B8150EAD76682CC9BEF52B /* Drive.swift */; };
+		DF16D3064880189ABF9C73EA /* WallpaperPalette.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0347C388DA09F530CA4E13AB /* WallpaperPalette.swift */; };
+/* End PBXBuildFile section */
+
+/* Begin PBXFileReference section */
+		0347C388DA09F530CA4E13AB /* WallpaperPalette.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WallpaperPalette.swift; sourceTree = "<group>"; };
+		0F7935360362A87B2031F5AD /* StorageMonitor.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = StorageMonitor.swift; sourceTree = "<group>"; };
+		18F140E95B5DDE69A593E639 /* Appearance.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Appearance.swift; sourceTree = "<group>"; };
+		2B6081149A94889CD1810805 /* DiskArc.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = DiskArc.app; sourceTree = BUILT_PRODUCTS_DIR; };
+		30917907A2C75071B42805C2 /* StorageWidgetApp.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = StorageWidgetApp.swift; sourceTree = "<group>"; };
+		48A6F96DD270139AC3BDAC43 /* WidgetView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WidgetView.swift; sourceTree = "<group>"; };
+		4E73F326D4F8366BD349F754 /* StorageWidgetTests.xctest */ = {isa = PBXFileReference; explicitFileType = wrapper.cfbundle; includeInIndex = 0; path = StorageWidgetTests.xctest; sourceTree = BUILT_PRODUCTS_DIR; };
+		56AEBEAF18855C2111FA13A8 /* StorageWidgetTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = StorageWidgetTests.swift; sourceTree = "<group>"; };
+		8FDF661573C3F9356E3E31B1 /* DriveScanner.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DriveScanner.swift; sourceTree = "<group>"; };
+		C3B8150EAD76682CC9BEF52B /* Drive.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Drive.swift; sourceTree = "<group>"; };
+		D1DED097C70E4552F73338AA /* DiskArc.icon */ = {isa = PBXFileReference; lastKnownFileType = wrapper.icon; path = DiskArc.icon; sourceTree = "<group>"; };
+		D82B7DA148AA576904B60621 /* AppearanceView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AppearanceView.swift; sourceTree = "<group>"; };
+		D9D5156C637E4F78A3DE9B7F /* DiskArcMark.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DiskArcMark.swift; sourceTree = "<group>"; };
+/* End PBXFileReference section */
+
+/* Begin PBXGroup section */
+		347E51AB3382952A993BAFC8 = {
+			isa = PBXGroup;
+			children = (
+				B3B9CC713C03BD0B371F9B78 /* StorageWidget */,
+				6F5C2491EAFC9DE1EDFEF156 /* StorageWidgetTests */,
+				BB3E5A3F125C4268DCA16DAB /* Products */,
+			);
+			sourceTree = "<group>";
+		};
+		6F5C2491EAFC9DE1EDFEF156 /* StorageWidgetTests */ = {
+			isa = PBXGroup;
+			children = (
+				56AEBEAF18855C2111FA13A8 /* StorageWidgetTests.swift */,
+			);
+			path = StorageWidgetTests;
+			sourceTree = "<group>";
+		};
+		B3B9CC713C03BD0B371F9B78 /* StorageWidget */ = {
+			isa = PBXGroup;
+			children = (
+				18F140E95B5DDE69A593E639 /* Appearance.swift */,
+				D82B7DA148AA576904B60621 /* AppearanceView.swift */,
+				D1DED097C70E4552F73338AA /* DiskArc.icon */,
+				D9D5156C637E4F78A3DE9B7F /* DiskArcMark.swift */,
+				C3B8150EAD76682CC9BEF52B /* Drive.swift */,
+				8FDF661573C3F9356E3E31B1 /* DriveScanner.swift */,
+				0F7935360362A87B2031F5AD /* StorageMonitor.swift */,
+				30917907A2C75071B42805C2 /* StorageWidgetApp.swift */,
+				0347C388DA09F530CA4E13AB /* WallpaperPalette.swift */,
+				48A6F96DD270139AC3BDAC43 /* WidgetView.swift */,
+			);
+			path = StorageWidget;
+			sourceTree = "<group>";
+		};
+		BB3E5A3F125C4268DCA16DAB /* Products */ = {
+			isa = PBXGroup;
+			children = (
+				2B6081149A94889CD1810805 /* DiskArc.app */,
+				4E73F326D4F8366BD349F754 /* StorageWidgetTests.xctest */,
+			);
+			name = Products;
+			sourceTree = "<group>";
+		};
+/* End PBXGroup section */
+
+/* Begin PBXNativeTarget section */
+		6BC0D80C49396446BDCB063F /* StorageWidgetTests */ = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = 1603B21D9016FDE2324F23D9 /* Build configuration list for PBXNativeTarget "StorageWidgetTests" */;
+			buildPhases = (
+				9B0130D1E3F4F10ED73E1175 /* Sources */,
+			);
+			buildRules = (
+			);
+			dependencies = (
+			);
+			name = StorageWidgetTests;
+			packageProductDependencies = (
+			);
+			productName = StorageWidgetTests;
+			productReference = 4E73F326D4F8366BD349F754 /* StorageWidgetTests.xctest */;
+			productType = "com.apple.product-type.bundle.unit-test";
+		};
+		A79243325B705FF7AFAD1865 /* StorageWidget */ = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = 7BB351DE4E938EEEC6D49E53 /* Build configuration list for PBXNativeTarget "StorageWidget" */;
+			buildPhases = (
+				F7D4C06643FD92E36B4DBF17 /* Sources */,
+				E899F712095349B5ADEA280D /* Resources */,
+			);
+			buildRules = (
+			);
+			dependencies = (
+			);
+			name = StorageWidget;
+			packageProductDependencies = (
+			);
+			productName = StorageWidget;
+			productReference = 2B6081149A94889CD1810805 /* DiskArc.app */;
+			productType = "com.apple.product-type.application";
+		};
+/* End PBXNativeTarget section */
+
+/* Begin PBXProject section */
+		6004F9230445AF0AFAD01280 /* Project object */ = {
+			isa = PBXProject;
+			attributes = {
+				BuildIndependentTargetsInParallel = YES;
+				LastUpgradeCheck = 1430;
+				TargetAttributes = {
+					6BC0D80C49396446BDCB063F = {
+						ProvisioningStyle = Manual;
+					};
+					A79243325B705FF7AFAD1865 = {
+						ProvisioningStyle = Manual;
+					};
+				};
+			};
+			buildConfigurationList = 161DC02690394ECA059AB5A1 /* Build configuration list for PBXProject "StorageWidget" */;
+			developmentRegion = en;
+			hasScannedForEncodings = 0;
+			knownRegions = (
+				Base,
+				en,
+			);
+			mainGroup = 347E51AB3382952A993BAFC8;
+			minimizedProjectReferenceProxies = 1;
+			preferredProjectObjectVersion = 77;
+			productRefGroup = BB3E5A3F125C4268DCA16DAB /* Products */;
+			projectDirPath = "";
+			projectRoot = "";
+			targets = (
+				A79243325B705FF7AFAD1865 /* StorageWidget */,
+				6BC0D80C49396446BDCB063F /* StorageWidgetTests */,
+			);
+		};
+/* End PBXProject section */
+
+/* Begin PBXResourcesBuildPhase section */
+		E899F712095349B5ADEA280D /* Resources */ = {
+			isa = PBXResourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				079AA05CBBA1B62BED652DCB /* DiskArc.icon in Resources */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+/* End PBXResourcesBuildPhase section */
+
+/* Begin PBXSourcesBuildPhase section */
+		9B0130D1E3F4F10ED73E1175 /* Sources */ = {
+			isa = PBXSourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				229363A54FA6F09A14D05BF0 /* Appearance.swift in Sources */,
+				AB55DA7320A145E0A514D682 /* DiskArcMark.swift in Sources */,
+				1E14231664B79109A6516F08 /* Drive.swift in Sources */,
+				443E418566B10BEC6A86DD45 /* DriveScanner.swift in Sources */,
+				1E12D533AF38567766537A63 /* StorageWidgetTests.swift in Sources */,
+				03BC4BA206D09616873377CA /* WallpaperPalette.swift in Sources */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		F7D4C06643FD92E36B4DBF17 /* Sources */ = {
+			isa = PBXSourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				319E6410F64218F44D8AA3D7 /* Appearance.swift in Sources */,
+				C6D85F36A0A0E3D94436F686 /* AppearanceView.swift in Sources */,
+				8FEE9BE58BA74912A859967C /* DiskArcMark.swift in Sources */,
+				DB1891C06D7E71EFF5F98CC7 /* Drive.swift in Sources */,
+				4DF925FF1898660E99F85EE0 /* DriveScanner.swift in Sources */,
+				CF124FB418E15A1D8A7065D3 /* StorageMonitor.swift in Sources */,
+				1AFD02ABA0B14C17724B8905 /* StorageWidgetApp.swift in Sources */,
+				DF16D3064880189ABF9C73EA /* WallpaperPalette.swift in Sources */,
+				735CC7DFBBB0AF66A0F3AC1D /* WidgetView.swift in Sources */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+/* End PBXSourcesBuildPhase section */
+
+/* Begin XCBuildConfiguration section */
+		3151125AD692F1A73CCE6B0A /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				BUNDLE_LOADER = "$(TEST_HOST)";
+				COMBINE_HIDPI_IMAGES = YES;
+				GENERATE_INFOPLIST_FILE = YES;
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/../Frameworks",
+					"@loader_path/../Frameworks",
+				);
+				PRODUCT_BUNDLE_IDENTIFIER = local.desktop.StorageWidgetTests;
+				SDKROOT = macosx;
+			};
+			name = Debug;
+		};
+		3B4BF3E4E3F67B42C9878A42 /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				BUNDLE_LOADER = "$(TEST_HOST)";
+				COMBINE_HIDPI_IMAGES = YES;
+				GENERATE_INFOPLIST_FILE = YES;
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/../Frameworks",
+					"@loader_path/../Frameworks",
+				);
+				PRODUCT_BUNDLE_IDENTIFIER = local.desktop.StorageWidgetTests;
+				SDKROOT = macosx;
+			};
+			name = Release;
+		};
+		56F006BCA955C8265E405FA7 /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ASSETCATALOG_COMPILER_APPICON_NAME = DiskArc;
+				COMBINE_HIDPI_IMAGES = YES;
+				ENABLE_HARDENED_RUNTIME = YES;
+				GENERATE_INFOPLIST_FILE = YES;
+				INFOPLIST_KEY_LSApplicationCategoryType = "public.app-category.utilities";
+				INFOPLIST_KEY_LSUIElement = YES;
+				INFOPLIST_KEY_NSDownloadsFolderUsageDescription = "DiskArc samples the colors of your active wallpaper.";
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/../Frameworks",
+				);
+				PRODUCT_BUNDLE_IDENTIFIER = local.desktop.StorageWidget;
+				PRODUCT_MODULE_NAME = StorageWidget;
+				PRODUCT_NAME = DiskArc;
+				SDKROOT = macosx;
+			};
+			name = Release;
+		};
+		BB6590B50A3CAAFBF2456D81 /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ALWAYS_SEARCH_USER_PATHS = NO;
+				CLANG_ANALYZER_NONNULL = YES;
+				CLANG_ANALYZER_NUMBER_OBJECT_CONVERSION = YES_AGGRESSIVE;
+				CLANG_CXX_LANGUAGE_STANDARD = "gnu++14";
+				CLANG_CXX_LIBRARY = "libc++";
+				CLANG_ENABLE_MODULES = YES;
+				CLANG_ENABLE_OBJC_ARC = YES;
+				CLANG_ENABLE_OBJC_WEAK = YES;
+				CLANG_WARN_BLOCK_CAPTURE_AUTORELEASING = YES;
+				CLANG_WARN_BOOL_CONVERSION = YES;
+				CLANG_WARN_COMMA = YES;
+				CLANG_WARN_CONSTANT_CONVERSION = YES;
+				CLANG_WARN_DEPRECATED_OBJC_IMPLEMENTATIONS = YES;
+				CLANG_WARN_DIRECT_OBJC_ISA_USAGE = YES_ERROR;
+				CLANG_WARN_DOCUMENTATION_COMMENTS = YES;
+				CLANG_WARN_EMPTY_BODY = YES;
+				CLANG_WARN_ENUM_CONVERSION = YES;
+				CLANG_WARN_INFINITE_RECURSION = YES;
+				CLANG_WARN_INT_CONVERSION = YES;
+				CLANG_WARN_NON_LITERAL_NULL_CONVERSION = YES;
+				CLANG_WARN_OBJC_IMPLICIT_RETAIN_SELF = YES;
+				CLANG_WARN_OBJC_LITERAL_CONVERSION = YES;
+				CLANG_WARN_OBJC_ROOT_CLASS = YES_ERROR;
+				CLANG_WARN_QUOTED_INCLUDE_IN_FRAMEWORK_HEADER = YES;
+				CLANG_WARN_RANGE_LOOP_ANALYSIS = YES;
+				CLANG_WARN_STRICT_PROTOTYPES = YES;
+				CLANG_WARN_SUSPICIOUS_MOVE = YES;
+				CLANG_WARN_UNGUARDED_AVAILABILITY = YES_AGGRESSIVE;
+				CLANG_WARN_UNREACHABLE_CODE = YES;
+				CLANG_WARN__DUPLICATE_METHOD_MATCH = YES;
+				CODE_SIGN_IDENTITY = "-";
+				CODE_SIGN_INJECT_BASE_ENTITLEMENTS = NO;
+				CODE_SIGN_STYLE = Manual;
+				COPY_PHASE_STRIP = NO;
+				CURRENT_PROJECT_VERSION = 3;
+				DEBUG_INFORMATION_FORMAT = dwarf;
+				ENABLE_STRICT_OBJC_MSGSEND = YES;
+				ENABLE_TESTABILITY = YES;
+				GCC_C_LANGUAGE_STANDARD = gnu11;
+				GCC_DYNAMIC_NO_PIC = NO;
+				GCC_NO_COMMON_BLOCKS = YES;
+				GCC_OPTIMIZATION_LEVEL = 0;
+				GCC_PREPROCESSOR_DEFINITIONS = (
+					"$(inherited)",
+					"DEBUG=1",
+				);
+				GCC_WARN_64_TO_32_BIT_CONVERSION = YES;
+				GCC_WARN_ABOUT_RETURN_TYPE = YES_ERROR;
+				GCC_WARN_UNDECLARED_SELECTOR = YES;
+				GCC_WARN_UNINITIALIZED_AUTOS = YES_AGGRESSIVE;
+				GCC_WARN_UNUSED_FUNCTION = YES;
+				GCC_WARN_UNUSED_VARIABLE = YES;
+				MACOSX_DEPLOYMENT_TARGET = 14.0;
+				MARKETING_VERSION = 1.2;
+				MTL_ENABLE_DEBUG_INFO = INCLUDE_SOURCE;
+				MTL_FAST_MATH = YES;
+				ONLY_ACTIVE_ARCH = YES;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SDKROOT = macosx;
+				SWIFT_ACTIVE_COMPILATION_CONDITIONS = DEBUG;
+				SWIFT_OPTIMIZATION_LEVEL = "-Onone";
+				SWIFT_VERSION = 6.0;
+			};
+			name = Debug;
+		};
+		D50170A4326041D69C6C0CBA /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ASSETCATALOG_COMPILER_APPICON_NAME = DiskArc;
+				COMBINE_HIDPI_IMAGES = YES;
+				ENABLE_HARDENED_RUNTIME = YES;
+				GENERATE_INFOPLIST_FILE = YES;
+				INFOPLIST_KEY_LSApplicationCategoryType = "public.app-category.utilities";
+				INFOPLIST_KEY_LSUIElement = YES;
+				INFOPLIST_KEY_NSDownloadsFolderUsageDescription = "DiskArc samples the colors of your active wallpaper.";
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/../Frameworks",
+				);
+				PRODUCT_BUNDLE_IDENTIFIER = local.desktop.StorageWidget;
+				PRODUCT_MODULE_NAME = StorageWidget;
+				PRODUCT_NAME = DiskArc;
+				SDKROOT = macosx;
+			};
+			name = Debug;
+		};
+		E32098868EFA6E406AFA8A1B /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ALWAYS_SEARCH_USER_PATHS = NO;
+				CLANG_ANALYZER_NONNULL = YES;
+				CLANG_ANALYZER_NUMBER_OBJECT_CONVERSION = YES_AGGRESSIVE;
+				CLANG_CXX_LANGUAGE_STANDARD = "gnu++14";
+				CLANG_CXX_LIBRARY = "libc++";
+				CLANG_ENABLE_MODULES = YES;
+				CLANG_ENABLE_OBJC_ARC = YES;
+				CLANG_ENABLE_OBJC_WEAK = YES;
+				CLANG_WARN_BLOCK_CAPTURE_AUTORELEASING = YES;
+				CLANG_WARN_BOOL_CONVERSION = YES;
+				CLANG_WARN_COMMA = YES;
+				CLANG_WARN_CONSTANT_CONVERSION = YES;
+				CLANG_WARN_DEPRECATED_OBJC_IMPLEMENTATIONS = YES;
+				CLANG_WARN_DIRECT_OBJC_ISA_USAGE = YES_ERROR;
+				CLANG_WARN_DOCUMENTATION_COMMENTS = YES;
+				CLANG_WARN_EMPTY_BODY = YES;
+				CLANG_WARN_ENUM_CONVERSION = YES;
+				CLANG_WARN_INFINITE_RECURSION = YES;
+				CLANG_WARN_INT_CONVERSION = YES;
+				CLANG_WARN_NON_LITERAL_NULL_CONVERSION = YES;
+				CLANG_WARN_OBJC_IMPLICIT_RETAIN_SELF = YES;
+				CLANG_WARN_OBJC_LITERAL_CONVERSION = YES;
+				CLANG_WARN_OBJC_ROOT_CLASS = YES_ERROR;
+				CLANG_WARN_QUOTED_INCLUDE_IN_FRAMEWORK_HEADER = YES;
+				CLANG_WARN_RANGE_LOOP_ANALYSIS = YES;
+				CLANG_WARN_STRICT_PROTOTYPES = YES;
+				CLANG_WARN_SUSPICIOUS_MOVE = YES;
+				CLANG_WARN_UNGUARDED_AVAILABILITY = YES_AGGRESSIVE;
+				CLANG_WARN_UNREACHABLE_CODE = YES;
+				CLANG_WARN__DUPLICATE_METHOD_MATCH = YES;
+				CODE_SIGN_IDENTITY = "-";
+				CODE_SIGN_INJECT_BASE_ENTITLEMENTS = NO;
+				CODE_SIGN_STYLE = Manual;
+				COPY_PHASE_STRIP = NO;
+				CURRENT_PROJECT_VERSION = 3;
+				DEBUG_INFORMATION_FORMAT = "dwarf-with-dsym";
+				ENABLE_NS_ASSERTIONS = NO;
+				ENABLE_STRICT_OBJC_MSGSEND = YES;
+				GCC_C_LANGUAGE_STANDARD = gnu11;
+				GCC_NO_COMMON_BLOCKS = YES;
+				GCC_WARN_64_TO_32_BIT_CONVERSION = YES;
+				GCC_WARN_ABOUT_RETURN_TYPE = YES_ERROR;
+				GCC_WARN_UNDECLARED_SELECTOR = YES;
+				GCC_WARN_UNINITIALIZED_AUTOS = YES_AGGRESSIVE;
+				GCC_WARN_UNUSED_FUNCTION = YES;
+				GCC_WARN_UNUSED_VARIABLE = YES;
+				MACOSX_DEPLOYMENT_TARGET = 14.0;
+				MARKETING_VERSION = 1.2;
+				MTL_ENABLE_DEBUG_INFO = NO;
+				MTL_FAST_MATH = YES;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SDKROOT = macosx;
+				SWIFT_COMPILATION_MODE = wholemodule;
+				SWIFT_OPTIMIZATION_LEVEL = "-O";
+				SWIFT_VERSION = 6.0;
+			};
+			name = Release;
+		};
+/* End XCBuildConfiguration section */
+
+/* Begin XCConfigurationList section */
+		1603B21D9016FDE2324F23D9 /* Build configuration list for PBXNativeTarget "StorageWidgetTests" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				3151125AD692F1A73CCE6B0A /* Debug */,
+				3B4BF3E4E3F67B42C9878A42 /* Release */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Debug;
+		};
+		161DC02690394ECA059AB5A1 /* Build configuration list for PBXProject "StorageWidget" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				BB6590B50A3CAAFBF2456D81 /* Debug */,
+				E32098868EFA6E406AFA8A1B /* Release */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Debug;
+		};
+		7BB351DE4E938EEEC6D49E53 /* Build configuration list for PBXNativeTarget "StorageWidget" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				D50170A4326041D69C6C0CBA /* Debug */,
+				56F006BCA955C8265E405FA7 /* Release */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Debug;
+		};
+/* End XCConfigurationList section */
+	};
+	rootObject = 6004F9230445AF0AFAD01280 /* Project object */;
+}

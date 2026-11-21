@@ -1,0 +1,144 @@
+import AppKit
+import XCTest
+
+final class StorageWidgetTests: XCTestCase {
+    @MainActor
+    func testDiskArcMenuBarMarkUsesSystemTint() {
+        let mark = DiskArcGlyph.statusImage()
+        XCTAssertTrue(mark.isTemplate)
+        XCTAssertTrue(mark.isValid)
+        XCTAssertEqual(mark.size, NSSize(width: 18, height: 18))
+        XCTAssertEqual(mark.accessibilityDescription, "DiskArc")
+    }
+
+    func testConnectedPhysicalDisksAppearExactlyOnce() throws {
+        let process = Process()
+        let output = Pipe()
+        process.executableURL = URL(fileURLWithPath: "/usr/sbin/diskutil")
+        process.arguments = ["list", "-plist", "physical"]
+        process.standardOutput = output
+        try process.run()
+        let data = output.fileHandleForReading.readDataToEndOfFile()
+        process.waitUntilExit()
+        XCTAssertEqual(process.terminationStatus, 0)
+
+        let plist = try XCTUnwrap(PropertyListSerialization.propertyList(from: data, format: nil) as? [String: Any])
+        let physicalIDs = try XCTUnwrap(plist["WholeDisks"] as? [String])
+        let drives = try DriveScanner.scan()
+        XCTAssertEqual(drives.map(\.id).sorted(), physicalIDs.sorted())
+        XCTAssertEqual(drives.filter(\.isStartup).count, 1)
+        let boot = try XCTUnwrap(drives.first)
+        XCTAssertTrue(boot.isStartup)
+        let space = try XCTUnwrap(boot.space)
+        XCTAssertGreaterThan(space.total, 0)
+        XCTAssertEqual(space.used + space.free, space.total)
+        XCTAssertTrue((0...1).contains(space.usedFraction))
+    }
+
+    func testThreeDrivesUseOneRow() {
+        let grid = WidgetGrid(driveCount: 3)
+        XCTAssertEqual(grid.columns, 3)
+        XCTAssertEqual(grid.rows, 1)
+        XCTAssertEqual(grid.width, 516)
+        XCTAssertEqual(grid.height, 178)
+    }
+
+    func testCircularStylesAndSummaryKeepThreeDrivesInOneRow() {
+        let bar = WidgetGrid(driveCount: 3)
+        let ring = WidgetGrid(driveCount: 3, display: WidgetDisplay(gaugeStyle: .ring))
+        let arcWithSummary = WidgetGrid(driveCount: 3, display: WidgetDisplay(
+            gaugeStyle: .arc, showsCombinedStorage: true, showsPercentages: true
+        ))
+        XCTAssertEqual(arcWithSummary.columns, 3)
+        XCTAssertEqual(arcWithSummary.rows, 1)
+        XCTAssertEqual(arcWithSummary.width, bar.width)
+        XCTAssertEqual(arcWithSummary.gridHeight, ring.gridHeight)
+        XCTAssertGreaterThan(ring.height, bar.height)
+        XCTAssertEqual(arcWithSummary.height - ring.height, WidgetGrid.summaryHeight + WidgetGrid.spacing)
+        XCTAssertFalse(WidgetGrid(driveCount: 0, display: WidgetDisplay(showsCombinedStorage: true)).showsSummary)
+    }
+
+    func testCombinedStorageDeduplicatesAPFSAndTracksUnavailableDrives() throws {
+        let shared = StoragePool(id: .apfs("disk3"), space: DriveSpace(total: 100, free: 40))
+        let separate = StoragePool(id: .filesystem("disk5s1"), space: DriveSpace(total: 50, free: 10))
+        let first = Drive(id: "disk0", name: "Internal", location: .internalDrive, pools: [shared],
+                          isStartup: true, sharesAPFSSpace: true)
+        let second = Drive(id: "disk5", name: "External", location: .externalDrive, pools: [shared, separate],
+                           isStartup: false, sharesAPFSSpace: true)
+        let unavailable = Drive(id: "disk6", name: "Unmounted", location: .externalDrive, pools: [],
+                                isStartup: false, sharesAPFSSpace: false)
+
+        let combined = CombinedStorage(drives: [first, second, unavailable])
+        XCTAssertEqual(combined.measuredDrives, 2)
+        let space = try XCTUnwrap(combined.space)
+        XCTAssertEqual(space.total, 150)
+        XCTAssertEqual(space.used, 100)
+        XCTAssertEqual(space.free, 50)
+        XCTAssertNil(CombinedStorage(drives: [unavailable]).space)
+    }
+
+    func testUsedAndFreePercentagesAddToOneHundred() {
+        let space = DriveSpace(total: 8, free: 3)
+        XCTAssertEqual(space.usedPercent, 63)
+        XCTAssertEqual(space.freePercent, 37)
+        XCTAssertEqual(DriveSpace(total: 8, free: 0).usedPercent, 100)
+        XCTAssertEqual(DriveSpace(total: 8, free: 8).freePercent, 100)
+    }
+
+    @MainActor
+    func testDisplayOptionsPersist() throws {
+        let suite = "StorageWidgetTests.\(UUID())"
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+
+        let settings = AppearanceStore(defaults: defaults)
+        XCTAssertEqual(settings.display, WidgetDisplay())
+        settings.display.gaugeStyle = .arc
+        settings.display.showsCombinedStorage = true
+        settings.display.showsPercentages = true
+        let reopened = AppearanceStore(defaults: defaults)
+        XCTAssertEqual(reopened.display, WidgetDisplay(gaugeStyle: .arc, showsCombinedStorage: true, showsPercentages: true))
+    }
+
+    @MainActor
+    func testThemeUsesTheMacOSAccent() throws {
+        let theme = try XCTUnwrap(RGBColor(color: .controlAccentColor))
+        let custom = RGBColor(0xF45D9E)
+        XCTAssertEqual(ColorSource.theme.accent(theme: theme, wallpaper: nil, custom: custom), theme)
+        XCTAssertEqual(ColorSource.wallpaper.accent(theme: theme, wallpaper: nil, custom: custom), theme)
+    }
+
+    @MainActor
+    func testWallpaperUsesAColorFromTheCurrentDesktop() async throws {
+        guard let screen = NSScreen.main, let url = NSWorkspace.shared.desktopImageURL(for: screen) else {
+            throw XCTSkip("This test requires a desktop wallpaper image.")
+        }
+        let palette = await WallpaperPalette.sample(url)
+        let choice = try XCTUnwrap(palette.last)
+        XCTAssertEqual(Set(palette).count, palette.count)
+        XCTAssertLessThanOrEqual(palette.count, 5)
+        let accent = ColorSource.wallpaper.accent(theme: AppearanceStore.systemAccent, wallpaper: choice, custom: RGBColor(0))
+        XCTAssertEqual(accent, choice)
+    }
+
+    @MainActor
+    func testExactCustomColorPersists() throws {
+        let suite = "StorageWidgetTests.\(UUID())"
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+
+        let color = try XCTUnwrap(RGBColor(hex: " #ea5185 "))
+        XCTAssertEqual(color.hex, "#EA5185")
+        XCTAssertNil(RGBColor(hex: "#EA518"))
+        XCTAssertNil(RGBColor(hex: "#EA51ZZ"))
+        XCTAssertNil(RGBColor(hex: "+A5185"))
+
+        let settings = AppearanceStore(defaults: defaults)
+        settings.selectSource(.custom, screen: nil)
+        settings.setCustomColor(color)
+        XCTAssertEqual(settings.accent, color)
+        let reopened = AppearanceStore(defaults: defaults)
+        XCTAssertEqual(reopened.source, .custom)
+        XCTAssertEqual(reopened.accent, color)
+    }
+}

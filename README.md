@@ -1,0 +1,49 @@
+# DiskArc
+
+DiskArc is a native macOS desktop widget that shows how much space is used and free on your internal and external drives. It puts the numbers side by side, so you can see which drive has room before starting a backup or moving a large file.
+
+![DiskArc showing three drives in Arc view with used and free storage percentages](docs/diskarc-desktop.png)
+
+## At a glance
+
+- **Adaptive layout.** The panel resizes as drives connect or disconnect. Up to three drives fit in one row, four form a `2 × 2` grid, and five or six use a `3 × 2` grid. Larger setups add rows and scroll when needed.
+- **Three gauge styles.** Choose a bar, a full ring, or an open arc. Turn on percentages to show the share used and free beside each capacity reading.
+- **Combined storage.** Show total, used, and free space across drives with readable capacity. Shared APFS containers count once in the total.
+- **Accent colors.** Follow the macOS accent, pick a swatch from the current wallpaper, or set an exact color with a hex value. The widget mark follows the selected accent.
+
+## Use DiskArc
+
+1. Open **DiskArc.app**. Its desktop panel sits behind regular windows. Drag the header to position it.
+2. Click the sliders in the widget or choose **Appearance** from the DiskArc menu bar icon to change the layout, readings, or colors.
+3. Use **Hide Desktop Widget** in the menu bar to hide the panel, **Show Desktop Widget** to bring it back, or **Quit DiskArc** to close the app.
+
+DiskArc reads storage metadata locally. It refreshes on drive and volume events and every 20 seconds. Connected physical drives with unavailable capacity still appear. When a wallpaper lives in a protected folder, **Choose Wallpaper File** lets you select the image for color sampling.
+
+DiskArc uses SwiftUI and AppKit. Its own desktop panel lets it resize with the drive grid. [Apple’s WidgetKit sizing documentation](https://developer.apple.com/documentation/widgetkit/widgetfamily/)
+
+## Build from source
+
+Requires **macOS 14 or later** and **Xcode 26 or later**. Clone the repo and run the commands below, or open `StorageWidget.xcodeproj` in Xcode and run the `StorageWidget` scheme.
+
+```sh
+git clone https://github.com/Lakshay-13/DiskArc.git
+cd DiskArc
+xcodebuild -project StorageWidget.xcodeproj -scheme StorageWidget \
+  -configuration Release -derivedDataPath .build build
+open '.build/Build/Products/Release/DiskArc.app'
+```
+
+To keep it in Applications, move `DiskArc.app` from `.build/Build/Products/Release/` to `/Applications` in Finder.
+
+## Tests
+
+```sh
+xcodebuild -project StorageWidget.xcodeproj -scheme StorageWidget \
+  -derivedDataPath .build test
+```
+
+The tests check drive discovery, grid sizing, combined capacity, saved preferences, and color modes. The wallpaper test uses the current desktop image when available.
+
+## License
+
+[Apache License 2.0](LICENSE)

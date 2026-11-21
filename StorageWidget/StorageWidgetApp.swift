@@ -1,0 +1,227 @@
+import AppKit
+import Combine
+import SwiftUI
+import UniformTypeIdentifiers
+
+@main
+@MainActor
+final class StorageWidgetApp: NSObject, NSApplicationDelegate, NSWindowDelegate, NSOpenSavePanelDelegate {
+    private let storage = StorageMonitor()
+    private let appearance = AppearanceStore()
+    private var desktop: NSPanel!
+    private var appearanceWindow: NSPanel?
+    private var statusItem: NSStatusItem?
+    private var visibilityItem: NSMenuItem?
+    private var layoutObservation: AnyCancellable?
+    private var notifications: [(NotificationCenter, NSObjectProtocol)] = []
+    private var timers: [Timer] = []
+    private var updatingFrame = false
+
+    private var anchor = UserDefaults.standard.string(forKey: "widgetTopLeft").map(NSPointFromString)
+
+    static func main() {
+        let app = NSApplication.shared
+        let delegate = StorageWidgetApp()
+        app.delegate = delegate
+        withExtendedLifetime(delegate) { app.run() }
+    }
+
+    func applicationDidFinishLaunching(_ notification: Notification) {
+        configureDesktop()
+        configureMenu()
+        setWidgetVisible(UserDefaults.standard.object(forKey: "widgetVisible") as? Bool ?? true)
+
+        let workspace = NSWorkspace.shared.notificationCenter
+        for name in [NSWorkspace.didMountNotification, NSWorkspace.didUnmountNotification,
+                     NSWorkspace.didRenameVolumeNotification, NSWorkspace.didWakeNotification] {
+            observe(workspace, name: name) { $0.storage.scheduleScan() }
+        }
+        observe(workspace, name: NSWorkspace.activeSpaceDidChangeNotification) { $0.refreshAppearance() }
+        observe(.default, name: NSColor.systemColorsDidChangeNotification) { $0.appearance.refreshTheme() }
+        observe(.default, name: NSApplication.didChangeScreenParametersNotification) {
+            $0.fitWidget(to: $0.widgetLayout)
+            $0.refreshAppearance()
+        }
+
+        repeatEvery(20) { $0.storage.scanNow() }
+        repeatEvery(5) { $0.refreshAppearance() }
+        refreshAppearance()
+        storage.start()
+    }
+
+    func applicationWillTerminate(_ notification: Notification) {
+        storage.stop()
+        for (center, token) in notifications { center.removeObserver(token) }
+        timers.forEach { $0.invalidate() }
+    }
+
+    func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows: Bool) -> Bool {
+        setWidgetVisible(true)
+        return true
+    }
+
+    func windowDidMove(_ notification: Notification) {
+        guard !updatingFrame, let window = notification.object as? NSWindow, window === desktop else { return }
+        let topLeft = NSPoint(x: window.frame.minX, y: window.frame.maxY)
+        anchor = topLeft
+        UserDefaults.standard.set(NSStringFromPoint(topLeft), forKey: "widgetTopLeft")
+        refreshAppearance()
+    }
+
+    private func configureDesktop() {
+        let grid = widgetLayout
+        let panel = NSPanel(contentRect: NSRect(x: 0, y: 0, width: grid.width, height: grid.height),
+                            styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: false)
+        panel.identifier = NSUserInterfaceItemIdentifier("storage-desktop-widget")
+        panel.title = "DiskArc"
+        panel.isOpaque = false
+        panel.backgroundColor = .clear
+        panel.hasShadow = true
+        panel.hidesOnDeactivate = false
+        panel.isMovableByWindowBackground = true
+        panel.isReleasedWhenClosed = false
+        panel.collectionBehavior = [.canJoinAllSpaces, .stationary, .ignoresCycle]
+        panel.level = NSWindow.Level(rawValue: Int(CGWindowLevelForKey(.desktopIconWindow)) + 1)
+        panel.delegate = self
+
+        let hosting = DesktopHostingView(rootView: WidgetView(storage: storage, appearance: appearance) { [weak self] in
+            self?.showAppearance()
+        })
+        hosting.sizingOptions = []
+        panel.contentView = hosting
+        desktop = panel
+        layoutObservation = storage.$reading.combineLatest(appearance.$display).sink { [weak self] reading, display in
+            self?.fitWidget(to: WidgetGrid(driveCount: reading.drives.count, display: display))
+        }
+    }
+
+    private var widgetLayout: WidgetGrid {
+        WidgetGrid(driveCount: storage.reading.drives.count, display: appearance.display)
+    }
+
+    private func fitWidget(to layout: WidgetGrid) {
+        guard let screen = screenForWidget else { return }
+        let visible = screen.visibleFrame.insetBy(dx: 12, dy: 12)
+        let width = min(layout.width, visible.width)
+        let height = min(layout.height, visible.height)
+        let preferred = anchor ?? NSPoint(x: visible.minX + 6, y: visible.maxY - 6)
+        let frame = NSRect(
+            x: min(max(preferred.x, visible.minX), visible.maxX - width),
+            y: min(max(preferred.y - height, visible.minY), visible.maxY - height),
+            width: width, height: height
+        )
+        guard frame != desktop.frame else { return }
+        updatingFrame = true
+        desktop.setFrame(frame, display: true)
+        updatingFrame = false
+    }
+
+    private var screenForWidget: NSScreen? {
+        if let anchor,
+           let screen = NSScreen.screens.first(where: { $0.frame.contains(NSPoint(x: anchor.x + 1, y: anchor.y - 1)) }) {
+            return screen
+        }
+        return desktop?.screen ?? NSScreen.main
+    }
+
+    private func configureMenu() {
+        let item = NSStatusBar.system.statusItem(withLength: NSStatusItem.squareLength)
+        item.button?.image = DiskArcGlyph.statusImage()
+        item.button?.toolTip = "DiskArc"
+
+        let menu = NSMenu()
+        let visibility = menu.addItem(withTitle: "Hide Desktop Widget", action: #selector(toggleVisibility), keyEquivalent: "")
+        visibility.target = self
+        visibilityItem = visibility
+        menu.addItem(withTitle: "Appearance…", action: #selector(showAppearance), keyEquivalent: ",").target = self
+        menu.addItem(.separator())
+        menu.addItem(withTitle: "Quit DiskArc", action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q")
+        item.menu = menu
+        statusItem = item
+    }
+
+    @objc private func toggleVisibility() {
+        setWidgetVisible(!desktop.isVisible)
+    }
+
+    private func setWidgetVisible(_ visible: Bool) {
+        if visible {
+            fitWidget(to: widgetLayout)
+            desktop.orderFrontRegardless()
+        } else {
+            desktop.orderOut(nil)
+        }
+        visibilityItem?.title = visible ? "Hide Desktop Widget" : "Show Desktop Widget"
+        UserDefaults.standard.set(visible, forKey: "widgetVisible")
+    }
+
+    @objc private func showAppearance() {
+        let window = appearanceWindow ?? makeAppearanceWindow()
+        appearanceWindow = window
+        refreshAppearance()
+        NSApp.activate()
+        window.makeKeyAndOrderFront(nil)
+    }
+
+    private func makeAppearanceWindow() -> NSPanel {
+        let panel = NSPanel(contentRect: NSRect(origin: .zero, size: AppearanceView.windowSize),
+                            styleMask: [.titled, .closable, .utilityWindow], backing: .buffered, defer: false)
+        panel.title = "DiskArc Appearance"
+        panel.isFloatingPanel = true
+        panel.hidesOnDeactivate = false
+        panel.isReleasedWhenClosed = false
+        panel.contentView = NSHostingView(rootView: AppearanceView(
+            appearance: appearance,
+            widgetScreen: { [weak self] in self?.screenForWidget },
+            chooseWallpaperFile: { [weak self] in self?.chooseWallpaperFile() }
+        ))
+        panel.center()
+        return panel
+    }
+
+    private func chooseWallpaperFile() {
+        guard let window = appearanceWindow, let wallpaperURL = appearance.activeWallpaperURL else { return }
+        let picker = NSOpenPanel()
+        picker.allowedContentTypes = [.image, .movie]
+        picker.directoryURL = wallpaperURL.deletingLastPathComponent()
+        picker.message = "Select \(wallpaperURL.lastPathComponent) to sample your wallpaper."
+        picker.prompt = "Sample Colors"
+        picker.delegate = self
+        picker.beginSheetModal(for: window) { [weak self] response in
+            guard response == .OK, let self, let url = picker.url else { return }
+            appearance.selectWallpaperFile(url, screen: screenForWidget)
+        }
+    }
+
+    func panel(_ sender: Any, validate url: URL) throws {
+        guard url.standardizedFileURL == appearance.activeWallpaperURL else {
+            throw CocoaError(.fileReadNoPermission, userInfo: [NSLocalizedDescriptionKey: "Select the current wallpaper file."])
+        }
+    }
+
+    private func refreshAppearance() {
+        appearance.refreshTheme()
+        appearance.refreshWallpaper(for: screenForWidget)
+    }
+
+    private func observe(_ center: NotificationCenter, name: Notification.Name,
+                         handle: @escaping @MainActor @Sendable (StorageWidgetApp) -> Void) {
+        let token = center.addObserver(forName: name, object: nil, queue: .main) { [weak self] _ in
+            MainActor.assumeIsolated { if let self { handle(self) } }
+        }
+        notifications.append((center, token))
+    }
+
+    private func repeatEvery(_ seconds: TimeInterval, action: @escaping @MainActor @Sendable (StorageWidgetApp) -> Void) {
+        let timer = Timer(timeInterval: seconds, repeats: true) { [weak self] _ in
+            MainActor.assumeIsolated { if let self { action(self) } }
+        }
+        timer.tolerance = 1
+        RunLoop.main.add(timer, forMode: .common)
+        timers.append(timer)
+    }
+}
+
+private final class DesktopHostingView: NSHostingView<WidgetView> {
+    override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
+}

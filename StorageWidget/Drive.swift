@@ -1,0 +1,122 @@
+import Foundation
+
+enum DriveLocation: Sendable {
+    case internalDrive
+    case externalDrive
+    case unknown
+
+    var label: String {
+        switch self {
+        case .internalDrive: "Internal"
+        case .externalDrive: "External"
+        case .unknown: "Local drive"
+        }
+    }
+
+    var symbol: String {
+        self == .internalDrive ? "internaldrive.fill" : "externaldrive.fill"
+    }
+}
+
+struct DriveSpace: Equatable, Sendable {
+    let total: UInt64
+    let free: UInt64
+
+    init(total: UInt64, free: UInt64) {
+        self.total = total
+        self.free = min(free, total)
+    }
+
+    var used: UInt64 { total - free }
+    var usedFraction: Double { total == 0 ? 0 : Double(used) / Double(total) }
+    var usedPercent: Int { Int((usedFraction * 100).rounded()) }
+    var freePercent: Int { 100 - usedPercent }
+
+    static func combined(_ spaces: some Sequence<DriveSpace>) -> DriveSpace? {
+        let sum = spaces.reduce(into: (total: UInt64(0), free: UInt64(0))) { sum, space in
+            sum.total += space.total
+            sum.free += space.free
+        }
+        return sum.total > 0 ? DriveSpace(total: sum.total, free: sum.free) : nil
+    }
+}
+
+struct StoragePool: Equatable, Sendable {
+    enum ID: Hashable, Sendable {
+        case apfs(String)
+        case filesystem(String)
+    }
+
+    let id: ID
+    let space: DriveSpace
+}
+
+struct Drive: Identifiable, Equatable, Sendable {
+    let id: String
+    let name: String
+    let location: DriveLocation
+    let pools: [StoragePool]
+    let isStartup: Bool
+    let sharesAPFSSpace: Bool
+
+    var space: DriveSpace? { DriveSpace.combined(pools.lazy.map(\.space)) }
+}
+
+struct CombinedStorage {
+    let space: DriveSpace?
+    let measuredDrives: Int
+
+    init(drives: [Drive]) {
+        // An APFS container can appear on multiple physical drives, such as a Fusion Drive.
+        let pools = Dictionary(drives.flatMap(\.pools).map { ($0.id, $0.space) }, uniquingKeysWith: { first, _ in first })
+        space = DriveSpace.combined(pools.values)
+        measuredDrives = drives.filter { $0.space != nil }.count
+    }
+}
+
+enum GaugeStyle: String, CaseIterable {
+    case bar = "Bar"
+    case ring = "Ring"
+    case arc = "Arc"
+}
+
+struct WidgetDisplay: Equatable {
+    var gaugeStyle: GaugeStyle = .bar
+    var showsCombinedStorage = false
+    var showsPercentages = false
+}
+
+struct WidgetGrid {
+    static let cardWidth: CGFloat = 156
+    static let spacing: CGFloat = 10
+    static let padding: CGFloat = 14
+    static let headerHeight: CGFloat = 26
+    static let summaryHeight: CGFloat = 72
+
+    let columns: Int
+    let rows: Int
+    let driveHeight: CGFloat
+    let showsSummary: Bool
+
+    init(driveCount: Int, display: WidgetDisplay = WidgetDisplay()) {
+        let count = max(driveCount, 1)
+        columns = count == 4 ? 2 : min(count, 3)
+        rows = (count + columns - 1) / columns
+        driveHeight = display.gaugeStyle == .bar ? 114 : 160
+        showsSummary = display.showsCombinedStorage && driveCount > 0
+    }
+
+    var width: CGFloat {
+        CGFloat(columns) * Self.cardWidth + CGFloat(columns - 1) * Self.spacing + 2 * Self.padding
+    }
+
+    var gridHeight: CGFloat {
+        CGFloat(rows) * driveHeight + CGFloat(rows - 1) * Self.spacing
+    }
+
+    var surroundingHeight: CGFloat {
+        Self.headerHeight + Self.spacing + 2 * Self.padding + (showsSummary ? Self.summaryHeight + Self.spacing : 0)
+    }
+
+    var height: CGFloat { gridHeight + surroundingHeight }
+}
