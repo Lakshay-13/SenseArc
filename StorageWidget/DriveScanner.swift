@@ -1,6 +1,7 @@
 import Darwin
 import DiskArbitration
 import Foundation
+import IOKit
 
 enum DriveScanner {
     private struct DiskList: Decodable {
@@ -13,14 +14,25 @@ enum DriveScanner {
         let id: String
         let name: String?
         let partitions: [Disk]?
+        let diskUUID: String?
+        let volumeUUID: String?
 
         enum CodingKeys: String, CodingKey {
             case id = "DeviceIdentifier"
             case name = "VolumeName"
             case partitions = "Partitions"
+            case diskUUID = "DiskUUID"
+            case volumeUUID = "VolumeUUID"
         }
 
         var devices: [Disk] { [self] + (partitions ?? []).flatMap(\.devices) }
+
+        var preferenceUUID: UUID? {
+            let devices = devices
+            // Partition identifiers are available even when the filesystem is unmounted.
+            return devices.lazy.compactMap { $0.diskUUID.flatMap(UUID.init(uuidString:)) }.first
+                ?? devices.lazy.compactMap { $0.volumeUUID.flatMap(UUID.init(uuidString:)) }.first
+        }
     }
 
     private struct APFSList: Decodable {
@@ -82,8 +94,10 @@ enum DriveScanner {
         let containers = try readPlist(APFSList.self, arguments: ["apfs", "list", "-plist"]).containers
         let mounts = try mountedFilesystems()
         let session = DASessionCreate(kCFAllocatorDefault)
+        let candidates = physical.map { (disk: $0, uuid: $0.preferenceUUID) }
+        let uuidCounts = Dictionary(candidates.compactMap(\.uuid).map { ($0, 1) }, uniquingKeysWith: +)
 
-        return physical.map { disk in
+        return candidates.map { disk, uuid in
             let devices = disk.devices
             let identifiers = Set(devices.map(\.id))
             let pools = containers.filter { pool in pool.stores.contains { identifiers.contains($0.id) } }
@@ -107,7 +121,14 @@ enum DriveScanner {
             let directStorage = directMounts.map { _, mount in
                 StoragePool(id: .filesystem(mount.device), space: mount.space)
             }
-            let description = diskDescription(disk.id, session: session)
+            let reference = session.flatMap { DADiskCreateFromBSDName(kCFAllocatorDefault, $0, "/dev/\(disk.id)") }
+            let description = reference.flatMap { DADiskCopyDescription($0) } as? [String: Any] ?? [:]
+            let preferenceID: Drive.PreferenceID?
+            if let uuid, uuidCounts[uuid] == 1 {
+                preferenceID = .uuid(uuid)
+            } else {
+                preferenceID = reference.flatMap(attachmentID).map(Drive.PreferenceID.attachment)
+            }
             let isStartup = bootVolume != nil || directMounts.contains { $0.1.path == "/" }
             let mountedName = directMounts.first.flatMap { device, mount in
                 device.name ?? URL(fileURLWithPath: mount.path).lastPathComponent
@@ -124,6 +145,7 @@ enum DriveScanner {
 
             return Drive(
                 id: disk.id,
+                preferenceID: preferenceID,
                 name: name,
                 location: location,
                 pools: apfsStorage + directStorage,
@@ -140,11 +162,15 @@ enum DriveScanner {
         }
     }
 
-    private static func diskDescription(_ id: String, session: DASession?) -> [String: Any] {
-        guard let session, let disk = DADiskCreateFromBSDName(kCFAllocatorDefault, session, "/dev/\(id)") else {
-            return [:]
-        }
-        return DADiskCopyDescription(disk) as? [String: Any] ?? [:]
+    private static func attachmentID(for disk: DADisk) -> UInt64? {
+        let media = DADiskCopyIOMedia(disk)
+        guard media != IO_OBJECT_NULL else { return nil }
+        defer { IOObjectRelease(media) }
+
+        // The registry entry identifies this attachment even if macOS reuses the disk number later.
+        var id: UInt64 = 0
+        guard IORegistryEntryGetRegistryEntryID(media, &id) == KERN_SUCCESS else { return nil }
+        return id
     }
 
     private static func readPlist<Output: Decodable>(_ type: Output.Type, arguments: [String]) throws -> Output {

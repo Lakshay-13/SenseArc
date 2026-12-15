@@ -1,13 +1,17 @@
 import SwiftUI
 
 struct AppearanceView: View {
-    static let windowSize = CGSize(width: 382, height: 322)
+    static let windowSize = CGSize(width: 382, height: 356)
 
     @ObservedObject var appearance: AppearanceStore
+    @ObservedObject var storage: StorageMonitor
     let widgetScreen: () -> NSScreen?
     let chooseWallpaperFile: () -> Void
 
     @State private var hex = ""
+    @State private var showsDriveSelection = false
+
+    private var drives: [Drive] { storage.reading.drives }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 14) {
@@ -81,7 +85,67 @@ struct AppearanceView: View {
                     .accessibilityIdentifier("show-percentages")
             }
             .toggleStyle(.checkbox)
+
+            HStack(spacing: 10) {
+                Button("Drives in Total…") { showsDriveSelection.toggle() }
+                    .disabled(drives.isEmpty)
+                    .accessibilityIdentifier("choose-total-drives")
+                    .popover(isPresented: $showsDriveSelection, arrowEdge: .bottom) {
+                        driveSelection
+                    }
+                if !drives.isEmpty {
+                    let included = drives.lazy.filter { !$0.isExcluded(by: appearance.display.excludedDriveIDs) }.count
+                    Text("\(included) of \(drives.count) included")
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                }
+            }
         }
+    }
+
+    private var driveSelection: some View {
+        let rowHeight: CGFloat = 34
+        return VStack(alignment: .leading, spacing: 6) {
+            Text("Include in combined storage")
+                .font(.headline)
+                .accessibilityAddTraits(.isHeader)
+            if drives.isEmpty {
+                Text("No drives connected").foregroundStyle(.secondary)
+            } else {
+                ScrollView {
+                    VStack(alignment: .leading, spacing: 0) {
+                        ForEach(drives) { drive in
+                            Toggle(isOn: Binding(
+                                get: { !drive.isExcluded(by: appearance.display.excludedDriveIDs) },
+                                set: { appearance.includeInCombinedStorage($0, drive: drive) }
+                            )) {
+                                VStack(alignment: .leading, spacing: 1) {
+                                    Text(drive.name).lineLimit(1)
+                                    Text(driveDetails(drive))
+                                        .font(.caption)
+                                        .foregroundStyle(.secondary)
+                                }
+                            }
+                            .toggleStyle(.checkbox)
+                            .disabled(drive.preferenceID == nil)
+                            .accessibilityIdentifier("include-drive-\(drive.id)")
+                            .frame(maxWidth: .infinity, minHeight: rowHeight, alignment: .leading)
+                        }
+                    }
+                }
+                .frame(height: rowHeight * CGFloat(min(drives.count, 6)))
+            }
+        }
+        .padding(14)
+        .frame(width: 264)
+    }
+
+    private func driveDetails(_ drive: Drive) -> String {
+        if drive.preferenceID == nil { return "Drive identifier unavailable" }
+        if drives.contains(where: { $0.id != drive.id && $0.name == drive.name }) {
+            return "\(drive.location.label) · \(drive.id)"
+        }
+        return drive.location.label
     }
 
     private var source: Binding<ColorSource> {

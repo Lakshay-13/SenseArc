@@ -26,6 +26,8 @@ final class StorageWidgetTests: XCTestCase {
         let physicalIDs = try XCTUnwrap(plist["WholeDisks"] as? [String])
         let drives = try DriveScanner.scan()
         XCTAssertEqual(drives.map(\.id).sorted(), physicalIDs.sorted())
+        let preferenceIDs = drives.compactMap(\.preferenceID)
+        XCTAssertEqual(Set(preferenceIDs).count, preferenceIDs.count)
         XCTAssertEqual(drives.filter(\.isStartup).count, 1)
         let boot = try XCTUnwrap(drives.first)
         XCTAssertTrue(boot.isStartup)
@@ -61,20 +63,33 @@ final class StorageWidgetTests: XCTestCase {
     func testCombinedStorageDeduplicatesAPFSAndTracksUnavailableDrives() throws {
         let shared = StoragePool(id: .apfs("disk3"), space: DriveSpace(total: 100, free: 40))
         let separate = StoragePool(id: .filesystem("disk5s1"), space: DriveSpace(total: 50, free: 10))
-        let first = Drive(id: "disk0", name: "Internal", location: .internalDrive, pools: [shared],
+        let first = Drive(id: "disk0", preferenceID: .attachment(1), name: "Internal", location: .internalDrive, pools: [shared],
                           isStartup: true, sharesAPFSSpace: true)
-        let second = Drive(id: "disk5", name: "External", location: .externalDrive, pools: [shared, separate],
+        let second = Drive(id: "disk5", preferenceID: .attachment(2), name: "External", location: .externalDrive, pools: [shared, separate],
                            isStartup: false, sharesAPFSSpace: true)
-        let unavailable = Drive(id: "disk6", name: "Unmounted", location: .externalDrive, pools: [],
+        let unavailable = Drive(id: "disk6", preferenceID: .attachment(3), name: "Unmounted", location: .externalDrive, pools: [],
                                 isStartup: false, sharesAPFSSpace: false)
 
-        let combined = CombinedStorage(drives: [first, second, unavailable])
+        let drives = [first, second, unavailable]
+        let combined = CombinedStorage(drives: drives)
+        XCTAssertEqual(combined.includedDrives, 3)
         XCTAssertEqual(combined.measuredDrives, 2)
         let space = try XCTUnwrap(combined.space)
         XCTAssertEqual(space.total, 150)
         XCTAssertEqual(space.used, 100)
         XCTAssertEqual(space.free, 50)
         XCTAssertNil(CombinedStorage(drives: [unavailable]).space)
+
+        let withoutExternal = CombinedStorage(drives: drives, excluding: [.attachment(2)])
+        XCTAssertEqual(withoutExternal.space, shared.space)
+        XCTAssertEqual(withoutExternal.includedDrives, 2)
+        XCTAssertEqual(withoutExternal.measuredDrives, 1)
+        XCTAssertEqual(CombinedStorage(drives: drives, excluding: [.attachment(1)]).space, combined.space)
+
+        let none = CombinedStorage(drives: drives, excluding: Set(drives.compactMap(\.preferenceID)))
+        XCTAssertNil(none.space)
+        XCTAssertEqual(none.includedDrives, 0)
+        XCTAssertEqual(none.measuredDrives, 0)
     }
 
     func testUsedAndFreePercentagesAddToOneHundred() {
@@ -98,6 +113,34 @@ final class StorageWidgetTests: XCTestCase {
         settings.display.showsPercentages = true
         let reopened = AppearanceStore(defaults: defaults)
         XCTAssertEqual(reopened.display, WidgetDisplay(gaugeStyle: .arc, showsCombinedStorage: true, showsPercentages: true))
+    }
+
+    @MainActor
+    func testDriveExclusionsFollowUUIDAcrossReconnectAndRestart() throws {
+        let suite = "StorageWidgetTests.\(UUID())"
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+
+        let uuid = Drive.PreferenceID.uuid(UUID())
+        let external = Drive(id: "disk5", preferenceID: uuid, name: "External", location: .externalDrive,
+                             pools: [], isStartup: false, sharesAPFSSpace: false)
+        let other = Drive(id: "disk6", preferenceID: .attachment(42), name: "External", location: .externalDrive,
+                          pools: [], isStartup: false, sharesAPFSSpace: false)
+
+        let settings = AppearanceStore(defaults: defaults)
+        XCTAssertFalse(external.isExcluded(by: settings.display.excludedDriveIDs))
+        settings.includeInCombinedStorage(false, drive: external)
+        settings.includeInCombinedStorage(false, drive: other)
+        XCTAssertTrue(other.isExcluded(by: settings.display.excludedDriveIDs))
+
+        let reopened = AppearanceStore(defaults: defaults)
+        let reconnected = Drive(id: "disk7", preferenceID: uuid, name: "Renamed", location: .externalDrive,
+                                pools: [], isStartup: false, sharesAPFSSpace: false)
+        XCTAssertTrue(reconnected.isExcluded(by: reopened.display.excludedDriveIDs))
+        XCTAssertFalse(other.isExcluded(by: reopened.display.excludedDriveIDs))
+
+        reopened.includeInCombinedStorage(true, drive: reconnected)
+        XCTAssertTrue(AppearanceStore(defaults: defaults).display.excludedDriveIDs.isEmpty)
     }
 
     @MainActor

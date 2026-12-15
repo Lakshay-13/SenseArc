@@ -172,6 +172,7 @@ final class StorageWidgetApp: NSObject, NSApplicationDelegate, NSWindowDelegate,
         panel.isReleasedWhenClosed = false
         panel.contentView = NSHostingView(rootView: AppearanceView(
             appearance: appearance,
+            storage: storage,
             widgetScreen: { [weak self] in self?.screenForWidget },
             chooseWallpaperFile: { [weak self] in self?.chooseWallpaperFile() }
         ))

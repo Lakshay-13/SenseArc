@@ -52,7 +52,13 @@ struct StoragePool: Equatable, Sendable {
 }
 
 struct Drive: Identifiable, Equatable, Sendable {
+    enum PreferenceID: Hashable, Sendable {
+        case uuid(UUID)
+        case attachment(UInt64)
+    }
+
     let id: String
+    let preferenceID: PreferenceID?
     let name: String
     let location: DriveLocation
     let pools: [StoragePool]
@@ -60,17 +66,24 @@ struct Drive: Identifiable, Equatable, Sendable {
     let sharesAPFSSpace: Bool
 
     var space: DriveSpace? { DriveSpace.combined(pools.lazy.map(\.space)) }
+
+    func isExcluded(by exclusions: Set<PreferenceID>) -> Bool {
+        preferenceID.map(exclusions.contains) ?? false
+    }
 }
 
 struct CombinedStorage {
     let space: DriveSpace?
+    let includedDrives: Int
     let measuredDrives: Int
 
-    init(drives: [Drive]) {
+    init(drives: [Drive], excluding exclusions: Set<Drive.PreferenceID> = []) {
+        let included = drives.filter { !$0.isExcluded(by: exclusions) }
         // An APFS container can appear on multiple physical drives, such as a Fusion Drive.
-        let pools = Dictionary(drives.flatMap(\.pools).map { ($0.id, $0.space) }, uniquingKeysWith: { first, _ in first })
+        let pools = Dictionary(included.flatMap(\.pools).map { ($0.id, $0.space) }, uniquingKeysWith: { first, _ in first })
         space = DriveSpace.combined(pools.values)
-        measuredDrives = drives.filter { $0.space != nil }.count
+        includedDrives = included.count
+        measuredDrives = included.filter { $0.space != nil }.count
     }
 }
 
@@ -84,6 +97,7 @@ struct WidgetDisplay: Equatable {
     var gaugeStyle: GaugeStyle = .bar
     var showsCombinedStorage = false
     var showsPercentages = false
+    var excludedDriveIDs: Set<Drive.PreferenceID> = []
 }
 
 struct WidgetGrid {

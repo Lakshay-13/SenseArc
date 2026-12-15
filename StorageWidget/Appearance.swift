@@ -68,6 +68,13 @@ final class AppearanceStore: ObservableObject {
             defaults.set(display.gaugeStyle.rawValue, forKey: "gaugeStyle")
             defaults.set(display.showsCombinedStorage, forKey: "showsCombinedStorage")
             defaults.set(display.showsPercentages, forKey: "showsPercentages")
+            if display.excludedDriveIDs != oldValue.excludedDriveIDs {
+                let uuids = display.excludedDriveIDs.compactMap { id -> String? in
+                    if case .uuid(let value) = id { return value.uuidString }
+                    return nil
+                }
+                defaults.set(uuids.sorted(), forKey: "excludedDriveUUIDs")
+            }
         }
     }
     @Published private(set) var themeColor = AppearanceStore.systemAccent
@@ -84,10 +91,14 @@ final class AppearanceStore: ObservableObject {
         self.defaults = defaults
         source = defaults.string(forKey: "colorSource").flatMap(ColorSource.init(rawValue:)) ?? .theme
         customColor = defaults.string(forKey: "customColor").flatMap(RGBColor.init(hex:)) ?? RGBColor(0x5BBAD4)
+        let excludedDriveIDs = (defaults.stringArray(forKey: "excludedDriveUUIDs") ?? [])
+            .compactMap(UUID.init(uuidString:))
+            .map(Drive.PreferenceID.uuid)
         display = WidgetDisplay(
             gaugeStyle: defaults.string(forKey: "gaugeStyle").flatMap(GaugeStyle.init(rawValue:)) ?? .bar,
             showsCombinedStorage: defaults.bool(forKey: "showsCombinedStorage"),
-            showsPercentages: defaults.bool(forKey: "showsPercentages")
+            showsPercentages: defaults.bool(forKey: "showsPercentages"),
+            excludedDriveIDs: Set(excludedDriveIDs)
         )
         wallpaperIndex = defaults.integer(forKey: "wallpaperIndex")
     }
@@ -103,6 +114,15 @@ final class AppearanceStore: ObservableObject {
     }
 
     var activeWallpaperURL: URL? { wallpaper?.url }
+
+    func includeInCombinedStorage(_ included: Bool, drive: Drive) {
+        guard let id = drive.preferenceID else { return }
+        if included {
+            display.excludedDriveIDs.remove(id)
+        } else {
+            display.excludedDriveIDs.insert(id)
+        }
+    }
 
     func selectSource(_ source: ColorSource, screen: NSScreen?) {
         self.source = source

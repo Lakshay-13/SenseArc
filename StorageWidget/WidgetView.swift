@@ -185,7 +185,14 @@ private struct CombinedStorageView: View {
     let accent: Color
 
     var body: some View {
-        let summary = CombinedStorage(drives: drives)
+        let summary = CombinedStorage(drives: drives, excluding: display.excludedDriveIDs)
+        let coverage: String? = if summary.measuredDrives < summary.includedDrives {
+            "\(summary.measuredDrives) of \(summary.includedDrives) included drives measured"
+        } else if summary.includedDrives > 0 && summary.includedDrives < drives.count {
+            "\(summary.includedDrives) of \(drives.count) drives included"
+        } else {
+            nil
+        }
         VStack(spacing: 7) {
             Divider()
             HStack(spacing: 6) {
@@ -194,8 +201,8 @@ private struct CombinedStorageView: View {
                         .font(.system(size: 12, weight: .semibold))
                         .lineLimit(1)
                         .minimumScaleFactor(0.85)
-                    if summary.measuredDrives < drives.count {
-                        Text("\(summary.measuredDrives) of \(drives.count) drives measured")
+                    if let coverage {
+                        Text(coverage)
                             .font(.system(size: 9))
                             .foregroundStyle(.secondary)
                             .lineLimit(1)
@@ -225,7 +232,7 @@ private struct CombinedStorageView: View {
                         .frame(maxWidth: .infinity, alignment: .trailing)
                 }
             } else {
-                Text("Space unavailable")
+                Text(summary.includedDrives == 0 ? "No drives included" : "Space unavailable")
                     .font(.system(size: 11))
                     .foregroundStyle(.secondary)
                     .frame(maxWidth: .infinity, alignment: .leading)

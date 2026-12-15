@@ -8,7 +8,7 @@ DiskArc is a native macOS desktop widget that shows how much space is used and f
 
 - **Adaptive layout.** The panel resizes as drives connect or disconnect. Up to three drives fit in one row, four form a `2 × 2` grid, and five or six use a `3 × 2` grid. Larger setups add rows and scroll when needed.
 - **Three gauge styles.** Choose a bar, a full ring, or an open arc. Turn on percentages to show the share used and free beside each capacity reading.
-- **Combined storage.** Show total, used, and free space across drives with readable capacity. Shared APFS containers count once in the total.
+- **Combined storage.** Show total, used, and free space across drives with readable capacity. Use **Appearance → Drives in Total** to choose which drives count. Every connected drive still has its own gauge. Shared APFS containers count once in the total when any selected drive contributes them.
 - **Accent colors.** Follow the macOS accent, pick a swatch from the current wallpaper, or set an exact color with a hex value. The widget mark follows the selected accent.
 
 ## Use DiskArc
@@ -18,6 +18,8 @@ DiskArc is a native macOS desktop widget that shows how much space is used and f
 3. Use **Hide Desktop Widget** in the menu bar to hide the panel, **Show Desktop Widget** to bring it back, or **Quit DiskArc** to close the app.
 
 DiskArc reads storage metadata locally. It refreshes on drive and volume events and every 20 seconds. Connected physical drives with unavailable capacity still appear. When a wallpaper lives in a protected folder, **Choose Wallpaper File** lets you select the image for color sampling.
+
+DiskArc remembers selections for drives with a unique partition or volume UUID. Drives identified by their current connection can be excluded for that connection while DiskArc is running.
 
 DiskArc uses SwiftUI and AppKit. Its own desktop panel lets it resize with the drive grid. [Apple’s WidgetKit sizing documentation](https://developer.apple.com/documentation/widgetkit/widgetfamily/)
 
@@ -42,7 +44,7 @@ xcodebuild -project StorageWidget.xcodeproj -scheme StorageWidget \
   -derivedDataPath .build test
 ```
 
-The tests check drive discovery, grid sizing, combined capacity, saved preferences, and color modes. The wallpaper test uses the current desktop image when available.
+The tests check drive discovery, grid sizing, combined capacity, saved display and drive selections, and color modes. The wallpaper test uses the current desktop image when available.
 
 ## License
 
