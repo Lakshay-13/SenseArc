@@ -31,9 +31,9 @@ struct FanPlan: Equatable, Sendable {
         }
     }
 
-    var duration: Int {
+    var duration: Int? {
         switch mode {
-        case .boost: 300
+        case .boost: nil
         case .manual, .curve: 900
         case .check: 10
         }
@@ -109,8 +109,8 @@ enum FanStop: String, Error, Sendable {
         case .missing: "A required sensor is unavailable."
         case .busy: "Another controller or the firmware has control."
         case .higher: "The fans already need more cooling than this setting allows."
-        case .refused: "The controller rejected the request. DiskArc won’t force it."
-        case .changed: "Fan control changed outside DiskArc."
+        case .refused: "The controller rejected the request. SenseArc won’t force it."
+        case .changed: "Fan control changed outside SenseArc."
         case .stalled: "The fans did not reach the requested speeds."
         case .restoreFailed: "Couldn’t verify automatic control. Check both fans and restart your Mac if needed."
         }
@@ -153,7 +153,7 @@ struct FanSession {
     }
 
     mutating func update(_ snapshot: FanSnapshot, elapsed: Double, writer: FanWriter) throws {
-        guard elapsed < Double(plan.duration) else { throw FanStop.finished }
+        if let duration = plan.duration, elapsed >= Double(duration) { throw FanStop.finished }
         try snapshot.validate()
         let requested = plan.targets(at: snapshot.hottestProcessor)
         if owned.isEmpty {

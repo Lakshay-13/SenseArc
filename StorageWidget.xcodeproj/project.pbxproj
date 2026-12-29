@@ -8,7 +8,7 @@
 
 /* Begin PBXBuildFile section */
 		03BC4BA206D09616873377CA /* WallpaperPalette.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0347C388DA09F530CA4E13AB /* WallpaperPalette.swift */; };
-		079AA05CBBA1B62BED652DCB /* DiskArc.icon in Resources */ = {isa = PBXBuildFile; fileRef = D1DED097C70E4552F73338AA /* DiskArc.icon */; };
+		079AA05CBBA1B62BED652DCB /* SenseArc.icon in Resources */ = {isa = PBXBuildFile; fileRef = D1DED097C70E4552F73338AA /* SenseArc.icon */; };
 		1AFD02ABA0B14C17724B8905 /* StorageWidgetApp.swift in Sources */ = {isa = PBXBuildFile; fileRef = 30917907A2C75071B42805C2 /* StorageWidgetApp.swift */; };
 		79A6A1C317124271832703AB /* SensorReader.swift in Sources */ = {isa = PBXBuildFile; fileRef = 864ABC82160149F98874FA90 /* SensorReader.swift */; };
 		4B1381D81558449AA5F09476 /* SensorView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5C57E2C22FBA4D65BE5830AB /* SensorView.swift */; };
@@ -22,8 +22,8 @@
 		5102AD8A6EA14FDA8D36B561 /* LoginItem.swift in Sources */ = {isa = PBXBuildFile; fileRef = A70245DFD720497FA1D552D3 /* LoginItem.swift */; };
 		5D64BEE6B7C74BE3A84F3352 /* LoginItem.swift in Sources */ = {isa = PBXBuildFile; fileRef = A70245DFD720497FA1D552D3 /* LoginItem.swift */; };
 		735CC7DFBBB0AF66A0F3AC1D /* WidgetView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 48A6F96DD270139AC3BDAC43 /* WidgetView.swift */; };
-		8FEE9BE58BA74912A859967C /* DiskArcMark.swift in Sources */ = {isa = PBXBuildFile; fileRef = D9D5156C637E4F78A3DE9B7F /* DiskArcMark.swift */; };
-		AB55DA7320A145E0A514D682 /* DiskArcMark.swift in Sources */ = {isa = PBXBuildFile; fileRef = D9D5156C637E4F78A3DE9B7F /* DiskArcMark.swift */; };
+		8FEE9BE58BA74912A859967C /* SenseArcMark.swift in Sources */ = {isa = PBXBuildFile; fileRef = D9D5156C637E4F78A3DE9B7F /* SenseArcMark.swift */; };
+		AB55DA7320A145E0A514D682 /* SenseArcMark.swift in Sources */ = {isa = PBXBuildFile; fileRef = D9D5156C637E4F78A3DE9B7F /* SenseArcMark.swift */; };
 		C6D85F36A0A0E3D94436F686 /* AppearanceView.swift in Sources */ = {isa = PBXBuildFile; fileRef = D82B7DA148AA576904B60621 /* AppearanceView.swift */; };
 		C3910BE514E44F6383857670 /* SensorReader.swift in Sources */ = {isa = PBXBuildFile; fileRef = 864ABC82160149F98874FA90 /* SensorReader.swift */; };
 		421F86298A06494F9DFB2C32 /* SensorView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5C57E2C22FBA4D65BE5830AB /* SensorView.swift */; };
@@ -36,9 +36,11 @@
 		5B9EA589945047B09E061522 /* FanSafety.swift in Sources */ = {isa = PBXBuildFile; fileRef = FBD3BAF7376B4C67A746D325 /* FanSafety.swift */; };
 		68CD7234136D4814BB728DAE /* FanSafety.swift in Sources */ = {isa = PBXBuildFile; fileRef = FBD3BAF7376B4C67A746D325 /* FanSafety.swift */; };
 		86CDD365EA89424B9C61C9AD /* FanController.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7472D624E77B42E1A2682235 /* FanController.swift */; };
+		8656807C92C84C61BEAB480E /* FanInstaller.swift in Sources */ = {isa = PBXBuildFile; fileRef = 8E7E97D8A64B4B5DE98890B8 /* FanInstaller.swift */; };
 		0D100A947B864B80860B5752 /* FanController.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7472D624E77B42E1A2682235 /* FanController.swift */; };
+		C46ED51D3D6843509AAEAC45 /* FanInstaller.swift in Sources */ = {isa = PBXBuildFile; fileRef = 8E7E97D8A64B4B5DE98890B8 /* FanInstaller.swift */; };
 		449B30702CEC49609F0B0883 /* FanControlView.swift in Sources */ = {isa = PBXBuildFile; fileRef = A561760155784DC1BCC1753E /* FanControlView.swift */; };
-		3BFF2C5DB10B412285A6E59C /* DiskArcFan in Helpers */ = {isa = PBXBuildFile; fileRef = 4FFDAE935FD843A0AB80CA05 /* DiskArcFan */; settings = {ATTRIBUTES = (CodeSignOnCopy, ); }; };
+		3BFF2C5DB10B412285A6E59C /* SenseArcFan in Helpers */ = {isa = PBXBuildFile; fileRef = 4FFDAE935FD843A0AB80CA05 /* SenseArcFan */; settings = {ATTRIBUTES = (CodeSignOnCopy, ); }; };
 		9A6520A83C8B4183B602960B /* FanHelper.swift in Sources */ = {isa = PBXBuildFile; fileRef = F36E94468D984A95B47810CF /* FanHelper.swift */; };
 		F13E6E1ECC9A49D4AE4344EE /* FanSafety.swift in Sources */ = {isa = PBXBuildFile; fileRef = FBD3BAF7376B4C67A746D325 /* FanSafety.swift */; };
 		A31728F0164B491C825D1D8C /* FanLink.swift in Sources */ = {isa = PBXBuildFile; fileRef = E936CBEE5FC2471396347629 /* FanLink.swift */; };
@@ -51,14 +53,14 @@
 			buildActionMask = 2147483647;
 			dstPath = Contents/Helpers;
 			dstSubfolderSpec = 1;
-			files = (3BFF2C5DB10B412285A6E59C /* DiskArcFan in Helpers */,);
+			files = (3BFF2C5DB10B412285A6E59C /* SenseArcFan in Helpers */,);
 			name = "Embed fan helper";
 			runOnlyForDeploymentPostprocessing = 0;
 		};
 /* End PBXCopyFilesBuildPhase section */
 
 /* Begin PBXTargetDependency section */
-		14BB4B25A38A46A7A7F69AB1 /* DiskArcFan */ = {isa = PBXTargetDependency; target = E4349AFF70764740808231F2 /* DiskArcFan */; };
+		14BB4B25A38A46A7A7F69AB1 /* SenseArcFan */ = {isa = PBXTargetDependency; target = E4349AFF70764740808231F2 /* SenseArcFan */; };
 /* End PBXTargetDependency section */
 
 /* Begin PBXFileReference section */
@@ -67,7 +69,7 @@
 		5C57E2C22FBA4D65BE5830AB /* SensorView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SensorView.swift; sourceTree = "<group>"; };
 		0F7935360362A87B2031F5AD /* StorageMonitor.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = StorageMonitor.swift; sourceTree = "<group>"; };
 		18F140E95B5DDE69A593E639 /* Appearance.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Appearance.swift; sourceTree = "<group>"; };
-		2B6081149A94889CD1810805 /* DiskArc.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = DiskArc.app; sourceTree = BUILT_PRODUCTS_DIR; };
+		2B6081149A94889CD1810805 /* SenseArc.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = SenseArc.app; sourceTree = BUILT_PRODUCTS_DIR; };
 		30917907A2C75071B42805C2 /* StorageWidgetApp.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = StorageWidgetApp.swift; sourceTree = "<group>"; };
 		48A6F96DD270139AC3BDAC43 /* WidgetView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WidgetView.swift; sourceTree = "<group>"; };
 		4E73F326D4F8366BD349F754 /* StorageWidgetTests.xctest */ = {isa = PBXFileReference; explicitFileType = wrapper.cfbundle; includeInIndex = 0; path = StorageWidgetTests.xctest; sourceTree = BUILT_PRODUCTS_DIR; };
@@ -76,15 +78,16 @@
 		A70245DFD720497FA1D552D3 /* LoginItem.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LoginItem.swift; sourceTree = "<group>"; };
 		304B97BC3308424298C32391 /* DesktopPanel.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DesktopPanel.swift; sourceTree = "<group>"; };
 		C3B8150EAD76682CC9BEF52B /* Drive.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Drive.swift; sourceTree = "<group>"; };
-		D1DED097C70E4552F73338AA /* DiskArc.icon */ = {isa = PBXFileReference; lastKnownFileType = wrapper.icon; path = DiskArc.icon; sourceTree = "<group>"; };
+		D1DED097C70E4552F73338AA /* SenseArc.icon */ = {isa = PBXFileReference; lastKnownFileType = wrapper.icon; path = SenseArc.icon; sourceTree = "<group>"; };
 		D82B7DA148AA576904B60621 /* AppearanceView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AppearanceView.swift; sourceTree = "<group>"; };
-		D9D5156C637E4F78A3DE9B7F /* DiskArcMark.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DiskArcMark.swift; sourceTree = "<group>"; };
+		D9D5156C637E4F78A3DE9B7F /* SenseArcMark.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SenseArcMark.swift; sourceTree = "<group>"; };
 		E936CBEE5FC2471396347629 /* FanLink.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = FanLink.swift; sourceTree = "<group>"; };
 		FBD3BAF7376B4C67A746D325 /* FanSafety.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = FanSafety.swift; sourceTree = "<group>"; };
 		7472D624E77B42E1A2682235 /* FanController.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = FanController.swift; sourceTree = "<group>"; };
+		8E7E97D8A64B4B5DE98890B8 /* FanInstaller.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = FanInstaller.swift; sourceTree = "<group>"; };
 		A561760155784DC1BCC1753E /* FanControlView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = FanControlView.swift; sourceTree = "<group>"; };
 		F36E94468D984A95B47810CF /* FanHelper.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = FanHelper.swift; sourceTree = "<group>"; };
-		4FFDAE935FD843A0AB80CA05 /* DiskArcFan */ = {isa = PBXFileReference; explicitFileType = "compiled.mach-o.executable"; path = DiskArcFan; sourceTree = BUILT_PRODUCTS_DIR; };
+		4FFDAE935FD843A0AB80CA05 /* SenseArcFan */ = {isa = PBXFileReference; explicitFileType = "compiled.mach-o.executable"; path = SenseArcFan; sourceTree = BUILT_PRODUCTS_DIR; };
 /* End PBXFileReference section */
 
 /* Begin PBXGroup section */
@@ -111,8 +114,8 @@
 			children = (
 				18F140E95B5DDE69A593E639 /* Appearance.swift */,
 				D82B7DA148AA576904B60621 /* AppearanceView.swift */,
-				D1DED097C70E4552F73338AA /* DiskArc.icon */,
-				D9D5156C637E4F78A3DE9B7F /* DiskArcMark.swift */,
+				D1DED097C70E4552F73338AA /* SenseArc.icon */,
+				D9D5156C637E4F78A3DE9B7F /* SenseArcMark.swift */,
 				304B97BC3308424298C32391 /* DesktopPanel.swift */,
 				C3B8150EAD76682CC9BEF52B /* Drive.swift */,
 				8FDF661573C3F9356E3E31B1 /* DriveScanner.swift */,
@@ -120,6 +123,7 @@
 				E936CBEE5FC2471396347629 /* FanLink.swift */,
 				FBD3BAF7376B4C67A746D325 /* FanSafety.swift */,
 				7472D624E77B42E1A2682235 /* FanController.swift */,
+				8E7E97D8A64B4B5DE98890B8 /* FanInstaller.swift */,
 				A561760155784DC1BCC1753E /* FanControlView.swift */,
 				864ABC82160149F98874FA90 /* SensorReader.swift */,
 				5C57E2C22FBA4D65BE5830AB /* SensorView.swift */,
@@ -134,8 +138,8 @@
 		BB3E5A3F125C4268DCA16DAB /* Products */ = {
 			isa = PBXGroup;
 			children = (
-				4FFDAE935FD843A0AB80CA05 /* DiskArcFan */,
-				2B6081149A94889CD1810805 /* DiskArc.app */,
+				4FFDAE935FD843A0AB80CA05 /* SenseArcFan */,
+				2B6081149A94889CD1810805 /* SenseArc.app */,
 				4E73F326D4F8366BD349F754 /* StorageWidgetTests.xctest */,
 			);
 			name = Products;
@@ -178,24 +182,24 @@
 			buildRules = (
 			);
 			dependencies = (
-				14BB4B25A38A46A7A7F69AB1 /* DiskArcFan */,
+				14BB4B25A38A46A7A7F69AB1 /* SenseArcFan */,
 			);
 			name = StorageWidget;
 			packageProductDependencies = (
 			);
 			productName = StorageWidget;
-			productReference = 2B6081149A94889CD1810805 /* DiskArc.app */;
+			productReference = 2B6081149A94889CD1810805 /* SenseArc.app */;
 			productType = "com.apple.product-type.application";
 		};
-		E4349AFF70764740808231F2 /* DiskArcFan */ = {
+		E4349AFF70764740808231F2 /* SenseArcFan */ = {
 			isa = PBXNativeTarget;
 			buildConfigurationList = 80522EDCEE894B28AAF6F6E9;
 			buildPhases = (E0225E05DAD544CA83BE3D9A /* Sources */,);
 			buildRules = ();
 			dependencies = ();
-			name = DiskArcFan;
-			productName = DiskArcFan;
-			productReference = 4FFDAE935FD843A0AB80CA05 /* DiskArcFan */;
+			name = SenseArcFan;
+			productName = SenseArcFan;
+			productReference = 4FFDAE935FD843A0AB80CA05 /* SenseArcFan */;
 			productType = "com.apple.product-type.tool";
 		};
 /* End PBXNativeTarget section */
@@ -229,7 +233,7 @@
 			projectDirPath = "";
 			projectRoot = "";
 			targets = (
-				E4349AFF70764740808231F2 /* DiskArcFan */,
+				E4349AFF70764740808231F2 /* SenseArcFan */,
 				A79243325B705FF7AFAD1865 /* StorageWidget */,
 				6BC0D80C49396446BDCB063F /* StorageWidgetTests */,
 			);
@@ -241,7 +245,7 @@
 			isa = PBXResourcesBuildPhase;
 			buildActionMask = 2147483647;
 			files = (
-				079AA05CBBA1B62BED652DCB /* DiskArc.icon in Resources */,
+				079AA05CBBA1B62BED652DCB /* SenseArc.icon in Resources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -253,13 +257,14 @@
 			buildActionMask = 2147483647;
 			files = (
 				229363A54FA6F09A14D05BF0 /* Appearance.swift in Sources */,
-				AB55DA7320A145E0A514D682 /* DiskArcMark.swift in Sources */,
+				AB55DA7320A145E0A514D682 /* SenseArcMark.swift in Sources */,
 				38E000940A65424BB9F5F671 /* DesktopPanel.swift in Sources */,
 				1E14231664B79109A6516F08 /* Drive.swift in Sources */,
 				443E418566B10BEC6A86DD45 /* DriveScanner.swift in Sources */,
 				5102AD8A6EA14FDA8D36B561 /* LoginItem.swift in Sources */,
 				4AF7D3753A7F4DDD9D214C92 /* FanLink.swift in Sources */,
 				0D100A947B864B80860B5752 /* FanController.swift in Sources */,
+				C46ED51D3D6843509AAEAC45 /* FanInstaller.swift in Sources */,
 				68CD7234136D4814BB728DAE /* FanSafety.swift in Sources */,
 				79A6A1C317124271832703AB /* SensorReader.swift in Sources */,
 				4B1381D81558449AA5F09476 /* SensorView.swift in Sources */,
@@ -274,7 +279,7 @@
 			files = (
 				319E6410F64218F44D8AA3D7 /* Appearance.swift in Sources */,
 				C6D85F36A0A0E3D94436F686 /* AppearanceView.swift in Sources */,
-				8FEE9BE58BA74912A859967C /* DiskArcMark.swift in Sources */,
+				8FEE9BE58BA74912A859967C /* SenseArcMark.swift in Sources */,
 				F3945FEBAA614061BC2148F0 /* DesktopPanel.swift in Sources */,
 				DB1891C06D7E71EFF5F98CC7 /* Drive.swift in Sources */,
 				4DF925FF1898660E99F85EE0 /* DriveScanner.swift in Sources */,
@@ -282,6 +287,7 @@
 				72F6ED0A81C04088AC18DBC3 /* FanLink.swift in Sources */,
 				5B9EA589945047B09E061522 /* FanSafety.swift in Sources */,
 				86CDD365EA89424B9C61C9AD /* FanController.swift in Sources */,
+				8656807C92C84C61BEAB480E /* FanInstaller.swift in Sources */,
 				449B30702CEC49609F0B0883 /* FanControlView.swift in Sources */,
 				C3910BE514E44F6383857670 /* SensorReader.swift in Sources */,
 				421F86298A06494F9DFB2C32 /* SensorView.swift in Sources */,
@@ -341,20 +347,20 @@
 		56F006BCA955C8265E405FA7 /* Release */ = {
 			isa = XCBuildConfiguration;
 			buildSettings = {
-				ASSETCATALOG_COMPILER_APPICON_NAME = DiskArc;
+				ASSETCATALOG_COMPILER_APPICON_NAME = SenseArc;
 				COMBINE_HIDPI_IMAGES = YES;
 				ENABLE_HARDENED_RUNTIME = YES;
 				GENERATE_INFOPLIST_FILE = YES;
 				INFOPLIST_KEY_LSApplicationCategoryType = "public.app-category.utilities";
 				INFOPLIST_KEY_LSUIElement = YES;
-				INFOPLIST_KEY_NSDownloadsFolderUsageDescription = "DiskArc samples the colors of your active wallpaper.";
+				INFOPLIST_KEY_NSDownloadsFolderUsageDescription = "SenseArc samples the colors of your active wallpaper.";
 				LD_RUNPATH_SEARCH_PATHS = (
 					"$(inherited)",
 					"@executable_path/../Frameworks",
 				);
 				PRODUCT_BUNDLE_IDENTIFIER = local.desktop.StorageWidget;
 				PRODUCT_MODULE_NAME = StorageWidget;
-				PRODUCT_NAME = DiskArc;
+				PRODUCT_NAME = SenseArc;
 				SDKROOT = macosx;
 			};
 			name = Release;
@@ -396,7 +402,7 @@
 				CODE_SIGN_INJECT_BASE_ENTITLEMENTS = NO;
 				CODE_SIGN_STYLE = Manual;
 				COPY_PHASE_STRIP = NO;
-				CURRENT_PROJECT_VERSION = 12;
+				CURRENT_PROJECT_VERSION = 13;
 				DEBUG_INFORMATION_FORMAT = dwarf;
 				ENABLE_STRICT_OBJC_MSGSEND = YES;
 				ENABLE_TESTABILITY = YES;
@@ -415,7 +421,7 @@
 				GCC_WARN_UNUSED_FUNCTION = YES;
 				GCC_WARN_UNUSED_VARIABLE = YES;
 				MACOSX_DEPLOYMENT_TARGET = 14.0;
-				MARKETING_VERSION = 1.8.1;
+				MARKETING_VERSION = 1.9.0;
 				MTL_ENABLE_DEBUG_INFO = INCLUDE_SOURCE;
 				MTL_FAST_MATH = YES;
 				ONLY_ACTIVE_ARCH = YES;
@@ -430,20 +436,20 @@
 		D50170A4326041D69C6C0CBA /* Debug */ = {
 			isa = XCBuildConfiguration;
 			buildSettings = {
-				ASSETCATALOG_COMPILER_APPICON_NAME = DiskArc;
+				ASSETCATALOG_COMPILER_APPICON_NAME = SenseArc;
 				COMBINE_HIDPI_IMAGES = YES;
 				ENABLE_HARDENED_RUNTIME = YES;
 				GENERATE_INFOPLIST_FILE = YES;
 				INFOPLIST_KEY_LSApplicationCategoryType = "public.app-category.utilities";
 				INFOPLIST_KEY_LSUIElement = YES;
-				INFOPLIST_KEY_NSDownloadsFolderUsageDescription = "DiskArc samples the colors of your active wallpaper.";
+				INFOPLIST_KEY_NSDownloadsFolderUsageDescription = "SenseArc samples the colors of your active wallpaper.";
 				LD_RUNPATH_SEARCH_PATHS = (
 					"$(inherited)",
 					"@executable_path/../Frameworks",
 				);
 				PRODUCT_BUNDLE_IDENTIFIER = local.desktop.StorageWidget;
 				PRODUCT_MODULE_NAME = StorageWidget;
-				PRODUCT_NAME = DiskArc;
+				PRODUCT_NAME = SenseArc;
 				SDKROOT = macosx;
 			};
 			name = Debug;
@@ -485,7 +491,7 @@
 				CODE_SIGN_INJECT_BASE_ENTITLEMENTS = NO;
 				CODE_SIGN_STYLE = Manual;
 				COPY_PHASE_STRIP = NO;
-				CURRENT_PROJECT_VERSION = 12;
+				CURRENT_PROJECT_VERSION = 13;
 				DEBUG_INFORMATION_FORMAT = "dwarf-with-dsym";
 				ENABLE_NS_ASSERTIONS = NO;
 				ENABLE_STRICT_OBJC_MSGSEND = YES;
@@ -498,7 +504,7 @@
 				GCC_WARN_UNUSED_FUNCTION = YES;
 				GCC_WARN_UNUSED_VARIABLE = YES;
 				MACOSX_DEPLOYMENT_TARGET = 14.0;
-				MARKETING_VERSION = 1.8.1;
+				MARKETING_VERSION = 1.9.0;
 				MTL_ENABLE_DEBUG_INFO = NO;
 				MTL_FAST_MATH = YES;
 				PRODUCT_NAME = "$(TARGET_NAME)";
@@ -514,7 +520,7 @@
 			buildSettings = {
 				ENABLE_HARDENED_RUNTIME = YES;
 				PRODUCT_BUNDLE_IDENTIFIER = local.desktop.StorageWidget.Fan;
-				PRODUCT_NAME = DiskArcFan;
+				PRODUCT_NAME = SenseArcFan;
 				SKIP_INSTALL = YES;
 				SWIFT_ACTIVE_COMPILATION_CONDITIONS = "$(inherited) FAN_HELPER";
 			};
@@ -525,7 +531,7 @@
 			buildSettings = {
 				ENABLE_HARDENED_RUNTIME = YES;
 				PRODUCT_BUNDLE_IDENTIFIER = local.desktop.StorageWidget.Fan;
-				PRODUCT_NAME = DiskArcFan;
+				PRODUCT_NAME = SenseArcFan;
 				SKIP_INSTALL = YES;
 				SWIFT_ACTIVE_COMPILATION_CONDITIONS = "$(inherited) FAN_HELPER";
 			};
@@ -561,7 +567,7 @@
 			defaultConfigurationIsVisible = 0;
 			defaultConfigurationName = Debug;
 		};
-		80522EDCEE894B28AAF6F6E9 /* DiskArcFan */ = {
+		80522EDCEE894B28AAF6F6E9 /* SenseArcFan */ = {
 			isa = XCConfigurationList;
 			buildConfigurations = (6282FD9E037345EDA4F66612 /* Debug */, 3B4D17D763CB4DF7ABB99F3F /* Release */,);
 			defaultConfigurationIsVisible = 0;

@@ -1,0 +1,59 @@
+{
+  "fill-specializations": [
+    {
+      "value": {
+        "linear-gradient": [
+          "srgb:0.951,1.0,0.993,1.0",
+          "srgb:0.715,0.90,0.957,1.0"
+        ]
+      }
+    },
+    {
+      "appearance": "dark",
+      "value": {
+        "linear-gradient": [
+          "srgb:0.070,0.219,0.250,1.0",
+          "srgb:0.021,0.048,0.130,1.0"
+        ]
+      }
+    }
+  ],
+  "groups": [
+    {
+      "lighting": "individual",
+      "layers": [
+        {
+          "fill-specializations": [
+            { "value": { "solid": "srgb:0.015,0.640,0.508,1.0" } },
+            { "appearance": "dark", "value": { "solid": "srgb:0.255,0.986,0.751,1.0" } }
+          ],
+          "glass": false,
+          "image-name": "Upper.png",
+          "name": "Upper"
+        },
+        {
+          "fill-specializations": [
+            { "value": { "solid": "srgb:0.045,0.437,0.766,1.0" } },
+            { "appearance": "dark", "value": { "solid": "srgb:0.118,0.695,1.0,1.0" } }
+          ],
+          "glass": false,
+          "image-name": "Lower.png",
+          "name": "Lower"
+        },
+        {
+          "fill-specializations": [
+            { "value": { "solid": "srgb:0.018,0.157,0.26,1.0" } },
+            { "appearance": "dark", "value": { "solid": "srgb:0.945,1.0,0.995,1.0" } }
+          ],
+          "glass": false,
+          "image-name": "Signal.png",
+          "name": "Signal"
+        }
+      ],
+      "specular": false
+    }
+  ],
+  "supported-platforms": {
+    "squares": ["macOS"]
+  }
+}

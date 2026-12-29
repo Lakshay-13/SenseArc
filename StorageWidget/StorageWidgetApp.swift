@@ -59,7 +59,7 @@ final class StorageWidgetApp: NSObject, NSApplicationDelegate, NSOpenSavePanelDe
         do {
             try loginItem.configureIfNeeded()
         } catch {
-            NSLog("Could not register DiskArc for login: %@", error.localizedDescription)
+            NSLog("Could not register SenseArc for login: %@", error.localizedDescription)
         }
     }
 
@@ -81,7 +81,7 @@ final class StorageWidgetApp: NSObject, NSApplicationDelegate, NSOpenSavePanelDe
         let panel = DesktopPanel(contentRect: NSRect(x: 0, y: 0, width: grid.width, height: grid.height),
                                  styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: false)
         panel.identifier = NSUserInterfaceItemIdentifier("storage-desktop-widget")
-        panel.title = "DiskArc"
+        panel.title = "SenseArc"
         panel.isOpaque = false
         panel.backgroundColor = .clear
         panel.hasShadow = true
@@ -151,8 +151,8 @@ final class StorageWidgetApp: NSObject, NSApplicationDelegate, NSOpenSavePanelDe
 
     private func configureMenu() {
         let item = NSStatusBar.system.statusItem(withLength: NSStatusItem.squareLength)
-        item.button?.image = DiskArcGlyph.statusImage()
-        item.button?.toolTip = "DiskArc"
+        item.button?.image = SenseArcGlyph.statusImage()
+        item.button?.toolTip = "SenseArc"
 
         let menu = NSMenu()
         menu.delegate = self
@@ -168,7 +168,7 @@ final class StorageWidgetApp: NSObject, NSApplicationDelegate, NSOpenSavePanelDe
             loginMenuItem?.target = self
         }
         menu.addItem(.separator())
-        menu.addItem(withTitle: "Quit DiskArc", action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q")
+        menu.addItem(withTitle: "Quit SenseArc", action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q")
         item.menu = menu
         statusItem = item
     }
@@ -187,7 +187,7 @@ final class StorageWidgetApp: NSObject, NSApplicationDelegate, NSOpenSavePanelDe
             try loginItem.toggle()
         } catch {
             let alert = NSAlert(error: error)
-            alert.messageText = "DiskArc couldn’t change Open at Login."
+            alert.messageText = "SenseArc couldn’t change Open at Login."
             alert.informativeText = error.localizedDescription
             NSApp.activate()
             alert.runModal()
@@ -238,7 +238,7 @@ final class StorageWidgetApp: NSObject, NSApplicationDelegate, NSOpenSavePanelDe
     private func makeAppearanceWindow() -> NSPanel {
         let panel = NSPanel(contentRect: NSRect(origin: .zero, size: AppearanceView.windowSize),
                             styleMask: [.titled, .closable, .utilityWindow], backing: .buffered, defer: false)
-        panel.title = "DiskArc Appearance"
+        panel.title = "SenseArc Appearance"
         notifications.append((.default, NotificationCenter.default.addObserver(
             forName: NSWindow.willCloseNotification, object: panel, queue: .main
         ) { [weak self] _ in

@@ -1,13 +1,44 @@
 import Foundation
 
-// One short-lived local connection. Only heartbeat bytes cross it. All settings
-// are fixed before macOS asks the user to authorize the helper.
+@objc(SenseArcFanProtocol)
+protocol FanServiceProtocol {
+    func perform(_ request: Data, reply: @escaping @Sendable (String) -> Void)
+}
+
+enum FanService {
+    static let name = "local.desktop.StorageWidget.Fan"
+    static let ready = "ready"
+
+    // Pin both peers to the approved executables, even for local ad-hoc builds.
+    static func requirement(for hash: String) -> String? {
+        guard hash.utf8.count == 40, hash.utf8.allSatisfy({ (48...57).contains($0) || (97...102).contains($0) }) else {
+            return nil
+        }
+        return "cdhash H\"\(hash)\""
+    }
+}
+
+enum FanCommand: Codable, Equatable {
+    case ping
+    case start(UUID, [Int])
+    case restore(UUID)
+
+    static func decode(_ data: Data) -> FanCommand? {
+        guard data.count <= 512,
+              let command = try? JSONDecoder().decode(Self.self, from: data) else { return nil }
+        if case let .start(_, arguments) = command, FanPlan(arguments: arguments) == nil { return nil }
+        return command
+    }
+}
+
+// The XPC request selects a fixed plan. A separate heartbeat from the app's
+// main thread lets the helper detect an unresponsive UI during long sessions.
 final class FanLink {
     let id: UUID
     private var listener: Int32 = -1
     private var peer: Int32 = -1
     var connected: Bool { peer >= 0 }
-    private var path: String { "/private/tmp/diskarc-\(id.uuidString).sock" }
+    private var path: String { "/private/tmp/sensearc-\(id.uuidString).sock" }
 
     private func withAddress(_ body: (UnsafePointer<sockaddr>, socklen_t) -> Int32) -> Int32 {
         var address = sockaddr_un()

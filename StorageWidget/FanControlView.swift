@@ -11,6 +11,19 @@ struct FanControlView: View {
                 Text(fans.automatic ? "macOS automatic" : fans.snapshot == nil ? "Checking…" : "Manual mode")
                     .font(.callout).foregroundStyle(.secondary)
                     .accessibilityIdentifier("fan-status")
+                if fans.hasHelper {
+                    Menu {
+                        Button("Repair Fan Helper…") { fans.configureHelper() }
+                        Button("Remove Fan Helper…") { fans.configureHelper(removing: true) }
+                    } label: {
+                        Image(systemName: "ellipsis.circle")
+                    }
+                    .menuStyle(.borderlessButton)
+                    .menuIndicator(.hidden)
+                    .fixedSize()
+                    .accessibilityLabel("Manage fan helper")
+                    .disabled(fans.busy || fans.configuring)
+                }
             }
             HStack(spacing: 18) {
                 ForEach(0..<2, id: \.self) { index in
@@ -31,7 +44,7 @@ struct FanControlView: View {
             }
             .pickerStyle(.segmented)
             .labelsHidden()
-            .disabled(fans.busy)
+            .disabled(fans.busy || fans.configuring)
             .accessibilityIdentifier("fan-profile")
 
             Group {
@@ -51,10 +64,10 @@ struct FanControlView: View {
                     }
                 }
             }
-            .disabled(fans.busy)
+            .disabled(fans.busy || fans.configuring)
             .frame(maxWidth: .infinity, alignment: .leading)
             Divider()
-            let message = fans.busy || fans.message == FanStop.restoreFailed.message
+            let message = fans.busy || fans.configuring || !fans.helperReady || fans.message == FanStop.restoreFailed.message
                 ? fans.message : (fans.blocked?.message ?? fans.message)
             if !message.isEmpty {
                 Text(message)
@@ -63,7 +76,13 @@ struct FanControlView: View {
                     .fixedSize(horizontal: false, vertical: true)
                     .accessibilityIdentifier("fan-message")
             }
-            if fans.busy {
+            if fans.configuring {
+                ProgressView().controlSize(.small)
+            } else if !fans.helperReady {
+                Button(fans.hasHelper ? "Reconnect Fan Helper…" : "Install Fan Helper…") { fans.configureHelper() }
+                    .accessibilityIdentifier("fan-install")
+                    .disabled(fans.snapshot == nil)
+            } else if fans.busy {
                 Button("Return Fans to macOS") { fans.stop() }
                     .accessibilityIdentifier("fan-stop")
             } else if fans.snapshot?.fans.contains(where: { $0.mode == 1 }) == true {
@@ -84,6 +103,7 @@ struct FanControlView: View {
         }
         .controlSize(.regular)
         .task {
+            await fans.checkHelper()
             while !Task.isCancelled {
                 await fans.refresh()
                 try? await Task.sleep(for: .seconds(1))
@@ -93,7 +113,8 @@ struct FanControlView: View {
 
     private var sessionSummary: String {
         let plan = fans.plan
-        let time = plan.duration < 60 ? "\(plan.duration) sec" : "\(plan.duration / 60) min"
+        guard let duration = plan.duration else { return "\(FanPlan.boostRPM.formatted()) RPM · Until stopped" }
+        let time = duration < 60 ? "\(duration) sec" : "\(duration / 60) min"
         switch plan.mode {
         case .boost, .check: return "\(plan.allowedRPM.upperBound.formatted()) RPM · \(time)"
         case .manual, .curve: return time

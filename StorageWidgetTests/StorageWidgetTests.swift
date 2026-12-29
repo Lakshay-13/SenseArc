@@ -6,12 +6,28 @@ import XCTest
 
 final class StorageWidgetTests: XCTestCase {
     @MainActor
-    func testDiskArcMenuBarMarkUsesSystemTint() {
-        let mark = DiskArcGlyph.statusImage()
+    func testSenseArcMenuBarMarkUsesSystemTint() {
+        let mark = SenseArcGlyph.statusImage()
         XCTAssertTrue(mark.isTemplate)
         XCTAssertTrue(mark.isValid)
         XCTAssertEqual(mark.size, NSSize(width: 18, height: 18))
-        XCTAssertEqual(mark.accessibilityDescription, "DiskArc")
+        XCTAssertEqual(mark.accessibilityDescription, "SenseArc")
+    }
+
+    func testSenseArcMarkFitsBothMenuAndWidgetSizes() {
+        for size in [CGFloat(18), 24] {
+            let square = CGRect(x: 0, y: 0, width: size, height: size)
+            let upper = SenseArcGlyph.path(for: .upper, in: square)
+            let lower = SenseArcGlyph.path(for: .lower, in: square)
+            let signal = SenseArcGlyph.path(for: .signal, in: square)
+            for path in [upper, lower, signal] {
+                XCTAssertFalse(path.isEmpty)
+                XCTAssertTrue(square.contains(path.boundingBoxOfPath))
+            }
+            XCTAssertLessThan(upper.boundingBoxOfPath.maxY, square.midY)
+            XCTAssertGreaterThan(lower.boundingBoxOfPath.minY, square.midY)
+            XCTAssertTrue(signal.contains(CGPoint(x: square.midX, y: square.midY)))
+        }
     }
 
     func testConnectedPhysicalDisksAppearExactlyOnce() throws {
@@ -403,11 +419,11 @@ final class LoginItemTests: XCTestCase {
     }
 
     private var installed: LoginItem {
-        LoginItem(service: service, defaults: defaults, appURL: URL(fileURLWithPath: "/Applications/DiskArc.app"))
+        LoginItem(service: service, defaults: defaults, appURL: URL(fileURLWithPath: "/Applications/SenseArc.app"))
     }
 
     func testOnlyInstalledCopyRegistersAndMenuOptOutPersists() throws {
-        let build = LoginItem(service: service, defaults: defaults, appURL: URL(fileURLWithPath: "/tmp/Build/DiskArc.app"))
+        let build = LoginItem(service: service, defaults: defaults, appURL: URL(fileURLWithPath: "/tmp/Build/SenseArc.app"))
         try build.configureIfNeeded()
         XCTAssertEqual(service.registrations, 0)
 
@@ -497,7 +513,7 @@ private final class TestFanWriter: FanWriter {
 
 final class FanControlTests: XCTestCase {
     func testRejectsReplacedHelperBeforeAuthorization() throws {
-        let product = Bundle(for: Self.self).bundleURL.deletingLastPathComponent().appendingPathComponent("DiskArc.app")
+        let product = Bundle(for: Self.self).bundleURL.deletingLastPathComponent().appendingPathComponent("SenseArc.app")
         let copy = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString + ".app")
         try FileManager.default.copyItem(at: product, to: copy)
         defer { try? FileManager.default.removeItem(at: copy) }
@@ -507,7 +523,7 @@ final class FanControlTests: XCTestCase {
             return FanAuthorization.validatesBundle(try XCTUnwrap(code))
         }
         XCTAssertTrue(try valid())
-        let helper = copy.appendingPathComponent("Contents/Helpers/DiskArcFan")
+        let helper = copy.appendingPathComponent("Contents/Helpers/SenseArcFan")
         try Data("untrusted".utf8).write(to: helper, options: .atomic)
         XCTAssertFalse(try valid())
     }
@@ -535,7 +551,7 @@ final class FanControlTests: XCTestCase {
         }
     }
 
-    func testBoostReachesFiveThousandAndExpiresAfterFiveMinutes() throws {
+    func testBoostCanRunPastFiveMinutesButStillReleasesOnHeat() throws {
         let writer = TestFanWriter()
         var session = FanSession(plan: FanPlan(mode: .boost))
         try session.update(writer.snapshot(actual: 3200), elapsed: 0, writer: writer)
@@ -543,11 +559,54 @@ final class FanControlTests: XCTestCase {
         try session.update(writer.snapshot(actual: 4050), elapsed: 2, writer: writer)
         try session.update(writer.snapshot(actual: 4990), elapsed: 5, writer: writer)
         try session.update(writer.snapshot(), elapsed: 299, writer: writer)
-        XCTAssertThrowsError(try session.update(writer.snapshot(), elapsed: 300, writer: writer)) {
-            XCTAssertEqual($0 as? FanStop, .finished)
+        XCTAssertNil(session.plan.duration)
+        for elapsed in [300, 901, 3600, 86_400] {
+            try session.update(writer.snapshot(), elapsed: Double(elapsed), writer: writer)
+            XCTAssertEqual(writer.modes, [1, 1])
+        }
+        XCTAssertEqual(writer.writes, [5000, 5000])
+        XCTAssertThrowsError(try session.update(writer.snapshot(cpu: 95), elapsed: 86_401, writer: writer)) {
+            XCTAssertEqual($0 as? FanStop, .thermal)
         }
         XCTAssertTrue(session.restore(writer, pause: {}))
         XCTAssertEqual(writer.modes, [0, 0])
+    }
+
+    func testServiceAcceptsOnlyBoundedValidCommands() throws {
+        let id = UUID()
+        let encoder = JSONEncoder()
+        for command in [FanCommand.ping, .start(id, FanPlan().arguments), .restore(id)] {
+            XCTAssertEqual(FanCommand.decode(try encoder.encode(command)), command)
+        }
+        XCTAssertNil(FanCommand.decode(Data(repeating: 0, count: 513)))
+        XCTAssertNil(FanCommand.decode(Data("invalid".utf8)))
+        for args in [[], [1, 5000, 5000, 40, 85], [6, 1500, 1500, 60, 85]] {
+            XCTAssertNil(FanCommand.decode(try encoder.encode(FanCommand.start(id, args))))
+        }
+        XCTAssertEqual(FanPlan(mode: .manual).duration, 900)
+        XCTAssertEqual(FanPlan(mode: .curve).duration, 900)
+        XCTAssertEqual(FanPlan(mode: .check).duration, 10)
+    }
+
+    func testHelperRegistrationPinsApprovedBuildAndAccount() throws {
+        let app = Bundle(for: Self.self).bundleURL.deletingLastPathComponent().appendingPathComponent("SenseArc.app")
+        var code: SecStaticCode?
+        XCTAssertEqual(SecStaticCodeCreateWithPath(app as CFURL, [], &code), errSecSuccess)
+        let bundle = try XCTUnwrap(code)
+        let hash = try FanAuthorization.codeHash(bundle)
+        let requirement = try XCTUnwrap(FanService.requirement(for: hash))
+        var match: SecRequirement?
+        XCTAssertEqual(SecRequirementCreateWithString(requirement as CFString, [], &match), errSecSuccess)
+        XCTAssertEqual(SecStaticCodeCheckValidity(bundle, [], match), errSecSuccess)
+        let data = try FanAuthorization.configuration(appHash: hash, uid: 501)
+        let config = try XCTUnwrap(PropertyListSerialization.propertyList(from: data, format: nil) as? [String: Any])
+        XCTAssertEqual(config["ProgramArguments"] as? [String], [FanAuthorization.installed, "--serve", hash, "501"])
+        XCTAssertEqual(config["MachServices"] as? [String: Bool], [FanService.name: true])
+        XCTAssertNil(config["RunAtLoad"])
+        XCTAssertNil(config["KeepAlive"])
+        XCTAssertThrowsError(try FanAuthorization.configuration(appHash: hash, uid: 0))
+        XCTAssertThrowsError(try FanAuthorization.configuration(appHash: "invalid", uid: 501))
+        XCTAssertNil(FanService.requirement(for: String(repeating: "x", count: 40)))
     }
 
     func testBoostRequiresBothFansToSupportTheTargetBeforeClaimingEither() {

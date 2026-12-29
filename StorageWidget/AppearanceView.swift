@@ -72,7 +72,7 @@ struct AppearanceView: View {
             Divider()
 
             HStack(spacing: 12) {
-                DiskArcMark(accent: appearance.accent.color)
+                SenseArcMark(accent: appearance.accent.color)
                     .frame(width: 21, height: 21)
                 UsageBar(fraction: 0.68, accent: appearance.accent.color)
                 Text(appearance.accent.hex)

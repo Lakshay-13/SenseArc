@@ -53,9 +53,9 @@ struct WidgetView: View {
     private var header: some View {
         HStack(spacing: 8) {
             HStack(spacing: 6) {
-                DiskArcMark(accent: accent)
+                SenseArcMark(accent: accent)
                     .frame(width: 24, height: 24)
-                Text("DiskArc")
+                Text("SenseArc")
                     .font(.system(size: 17, weight: .semibold))
                     .accessibilityAddTraits(.isHeader)
             }

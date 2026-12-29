@@ -1,55 +1,36 @@
 import AppKit
-import CryptoKit
-import Security
 
-// A session never installs a daemon or stores credentials. Run a pinned copy of
-// the embedded tool from a temporary, root-owned directory for this session only.
-enum FanAuthorization {
-    static let helper = "/Applications/DiskArc.app/Contents/Helpers/DiskArcFan"
+// One outstanding XPC request per connection. Only the launchd system
+// service with the same code signature as the embedded helper is accepted.
+@MainActor
+private final class FanRequest {
+    private let connection: NSXPCConnection
+    private(set) var result: String?
 
-    // Dynamic validation identifies the running app. Also verify that its
-    // on-disk signature seals the embedded helper before approving a digest.
-    static func validatesBundle(_ bundle: SecStaticCode) -> Bool {
-        let flags = SecCSFlags(rawValue: kSecCSCheckNestedCode | kSecCSCheckAllArchitectures | kSecCSStrictValidate)
-        return SecStaticCodeCheckValidity(bundle, flags, nil) == errSecSuccess
+    init(_ command: FanCommand) throws {
+        let data = try JSONEncoder().encode(command)
+        guard let requirement = FanService.requirement(for: try FanAuthorization.helperHash()) else {
+            throw FanStop.refused
+        }
+        connection = NSXPCConnection(machServiceName: FanService.name, options: .privileged)
+        connection.setCodeSigningRequirement(requirement)
+        connection.remoteObjectInterface = NSXPCInterface(with: FanServiceProtocol.self)
+        connection.resume()
+        // Foundation invokes errors on the XPC queue, including after an update
+        // when the previous helper correctly rejects the new app signature.
+        let proxy = connection.remoteObjectProxyWithErrorHandler { @Sendable [weak self] _ in
+            Task { @MainActor in self?.result = "unavailable" }
+        }
+        guard let service = proxy as? FanServiceProtocol else {
+            connection.invalidate()
+            throw FanStop.refused
+        }
+        service.perform(data) { @Sendable [weak self] response in
+            Task { @MainActor in self?.result = response }
+        }
     }
 
-    static func script(id: UUID, plan: FanPlan, releaseOnly: Bool) throws -> String {
-        guard Bundle.main.bundleURL.path == "/Applications/DiskArc.app",
-              FanPlan(arguments: plan.arguments) != nil else { throw FanStop.unsupported }
-        let url = URL(fileURLWithPath: helper)
-        let file = try Data(contentsOf: url)
-        var code: SecCode?
-        var bundle: SecStaticCode?
-        guard SecCodeCopySelf([], &code) == errSecSuccess, let code,
-              SecCodeCheckValidity(code, [], nil) == errSecSuccess,
-              SecCodeCopyStaticCode(code, [], &bundle) == errSecSuccess, let bundle,
-              validatesBundle(bundle), try Data(contentsOf: url) == file else { throw FanStop.refused }
-        let hash = SHA256.hash(data: file).map { String(format: "%02x", $0) }.joined()
-        let numbers = releaseOnly ? "release" : plan.arguments.map(String.init).joined(separator: " ")
-        let prompt = releaseOnly
-            ? "DiskArc wants to release manual fan settings and restore macOS automatic control."
-            : "DiskArc wants to start \(plan.mode.title) (up to \(plan.allowedRPM.upperBound) RPM)."
-        // The path is fixed. Interpolations are a digest, a UUID and integers only.
-        let command = """
-        set -eu
-        umask 077
-        dir=$(/usr/bin/mktemp -d /private/var/run/DiskArc.XXXXXXXX)
-        cd "$dir"
-        trap '/bin/rm -f ./fan; /bin/rmdir "$dir"' EXIT
-        /bin/cat \(helper) > ./fan
-        test "$(/usr/bin/openssl dgst -sha256 < ./fan)" = "\(hash)"
-        /bin/chmod 500 ./fan
-        /usr/bin/codesign --verify --strict ./fan
-        /usr/bin/env -i PATH=/usr/bin:/bin "$dir/fan" \(id.uuidString) \(getpid()) \(getuid()) \(numbers)
-        """
-        let escaped = command.replacingOccurrences(of: "\"", with: "\\\"")
-        return """
-        with timeout of 1100 seconds
-            do shell script "\(escaped)" with prompt "\(prompt)" with administrator privileges
-        end timeout
-        """
-    }
+    func close() { connection.invalidate() }
 }
 
 @MainActor
@@ -90,8 +71,53 @@ final class FanController: ObservableObject {
         }
     }
 
+    @Published private(set) var helperReady = false
+    @Published private(set) var configuring = false
+    @Published private(set) var hasHelper = FanAuthorization.present
+
+    func checkHelper() async {
+        hasHelper = FanAuthorization.present
+        guard hasHelper, let ping = try? FanRequest(.ping) else { helperReady = false; return }
+        defer { ping.close() }
+        let deadline = ContinuousClock.now + .seconds(4)
+        while ping.result == nil && ContinuousClock.now < deadline && !Task.isCancelled {
+            try? await Task.sleep(for: .milliseconds(75))
+        }
+        if !Task.isCancelled { helperReady = ping.result == FanService.ready }
+    }
+
+    func configureHelper(removing: Bool = false) {
+        guard !busy, !configuring else { return }
+        configuring = true
+        message = "Waiting for macOS approval…"
+        Task {
+            defer { configuring = false }
+            let process = Process()
+            do {
+                let script = try FanAuthorization.script(removing: removing)
+                process.executableURL = URL(fileURLWithPath: "/usr/bin/osascript")
+                process.arguments = ["-e", script]
+                process.standardOutput = FileHandle.nullDevice
+                process.standardError = FileHandle.nullDevice
+                try process.run()
+            } catch {
+                message = "Open the signed copy in /Applications/SenseArc.app."
+                return
+            }
+            while process.isRunning { try? await Task.sleep(for: .milliseconds(200)) }
+            await checkHelper()
+            if process.terminationStatus != 0 {
+                message = "Setup cancelled or unavailable. Check Login Items in System Settings."
+            } else if removing {
+                message = hasHelper ? "Couldn’t remove the fan helper." : "Fan helper removed."
+            } else {
+                message = helperReady ? "Fan helper ready." : "Helper unavailable. Check Login Items in System Settings."
+            }
+        }
+    }
+
     func start(releaseOnly: Bool = false) {
-        guard !busy else { return }
+        guard helperReady, !busy, !configuring else { return }
         busy = true
         cancelling = false
         message = "Checking both fans…"
@@ -108,49 +134,46 @@ final class FanController: ObservableObject {
             if !releaseOnly, let reason = blocked { message = reason.message; return }
             guard let channel = FanLink() else { message = "Couldn’t start the local safety check."; return }
             link = channel
-            let process = Process()
-            let output = Pipe()
-            do {
-                let script = try FanAuthorization.script(id: channel.id, plan: request, releaseOnly: releaseOnly)
-                process.executableURL = URL(fileURLWithPath: "/usr/bin/osascript")
-                process.arguments = ["-e", script]
-                process.standardOutput = output
-                process.standardError = FileHandle.nullDevice
-                try process.run()
-            } catch {
-                message = "Open the installed copy in Applications and check its signature."
+            let command: FanCommand = releaseOnly ? .restore(channel.id) : .start(channel.id, request.arguments)
+            guard let call = try? FanRequest(command) else {
+                helperReady = false
+                message = "Check the installed fan helper."
                 return
             }
-            message = "Waiting for macOS approval…"
-            var started: Date?
-            let deadline = ContinuousClock.now + .seconds(120)
-            while process.isRunning {
-                if !channel.connected && started == nil && !cancelling && ContinuousClock.now >= deadline {
-                    stop()
-                    message = "Approval expired. Cancel the system prompt and try again."
-                }
-                if !cancelling && !channel.pulse() { channel.disconnect() }
-                if channel.connected && !cancelling && !releaseOnly,
-                   let smc = SMCReader(), smc.mode(0) == 1, smc.mode(1) == 1 {
-                    let now = Date()
+            defer { call.close() }
+            var started: ContinuousClock.Instant?
+            var stopping: ContinuousClock.Instant?
+            let deadline = ContinuousClock.now + .seconds(6)
+            while call.result == nil {
+                let now = ContinuousClock.now
+                if !channel.connected && started == nil && !cancelling && now >= deadline { stop() }
+                if !cancelling && !channel.pulse() { stop() }
+                if cancelling {
+                    if stopping == nil { stopping = now }
+                    if let stopping, now >= stopping + .seconds(15) { break }
+                } else if channel.connected && !releaseOnly,
+                          let smc = SMCReader(), smc.mode(0) == 1, smc.mode(1) == 1 {
                     if started == nil { started = now }
-                    let remaining = max(0, request.duration - Int(now.timeIntervalSince(started ?? now)))
-                    message = "\(request.mode.title) · \(remaining / 60)m \(remaining % 60)s remaining"
+                    if let duration = request.duration {
+                        let elapsed = (started ?? now).duration(to: now).components.seconds
+                        let remaining = max(0, duration - Int(elapsed))
+                        message = "\(request.mode.title) · \(remaining / 60)m \(remaining % 60)s remaining"
+                    } else {
+                        message = "Boost active · \(FanPlan.boostRPM.formatted()) RPM"
+                    }
                 } else if channel.connected || started != nil {
                     message = "Verifying fan modes…"
                 }
                 try? await Task.sleep(for: .milliseconds(400))
             }
             channel.disconnect()
-            let data = output.fileHandleForReading.readDataToEndOfFile()
-            let result = String(decoding: data, as: UTF8.self).trimmingCharacters(in: .whitespacesAndNewlines)
+            let reason = call.result.flatMap(FanStop.init(rawValue:))
+            if reason == nil { helperReady = false }
             await refresh()
-            if (started != nil || releaseOnly) && !automatic {
+            if !automatic && (started != nil || releaseOnly || reason == nil) {
                 message = FanStop.restoreFailed.message
-            } else if let reason = FanStop(rawValue: result) {
-                message = reason.message
             } else {
-                message = automatic ? "Approval cancelled or helper unavailable." : FanStop.restoreFailed.message
+                message = reason?.message ?? "Fan helper disconnected. Check fan control."
             }
         }
     }

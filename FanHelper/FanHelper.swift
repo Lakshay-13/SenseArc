@@ -64,8 +64,16 @@ private final class GuardedWriter: FanWriter {
 }
 
 @main
-struct FanHelper {
-    static func main() async {
+final class FanHelper: NSObject, NSXPCListenerDelegate, FanServiceProtocol {
+    private let requirement: String
+    private let owner: uid_t
+
+    init(requirement: String, owner: uid_t) {
+        self.requirement = requirement
+        self.owner = owner
+    }
+
+    static func main() {
         guard geteuid() == 0 else { exit(1) }
         signal(SIGPIPE, SIG_IGN)
         let args = Array(CommandLine.arguments.dropFirst())
@@ -73,26 +81,69 @@ struct FanHelper {
             GuardedWriter.watch()
             return
         }
-        guard args.count == 8 || (args.count == 4 && args.last == "release"), let id = UUID(uuidString: args[0]),
-              let pid = pid_t(args[1]), pid > 1, let uid = uid_t(args[2]), uid > 0,
-              let link = FanLink(id: id, appPID: pid, appUID: uid) else {
-            print(FanStop.stopped.rawValue)
+        guard args.count == 3, args[0] == "--serve",
+              let requirement = FanService.requirement(for: args[1]),
+              let uid = uid_t(args[2]), uid > 0 else { exit(1) }
+        let delegate = FanHelper(requirement: requirement, owner: uid)
+        let listener = NSXPCListener(machServiceName: FanService.name)
+        listener.delegate = delegate
+        listener.resume()
+        withExtendedLifetime((listener, delegate)) { dispatchMain() }
+    }
+
+    func listener(_ listener: NSXPCListener, shouldAcceptNewConnection connection: NSXPCConnection) -> Bool {
+        guard connection.effectiveUserIdentifier == owner else { return false }
+        connection.setCodeSigningRequirement(requirement)
+        connection.exportedInterface = NSXPCInterface(with: FanServiceProtocol.self)
+        connection.exportedObject = self
+        connection.resume()
+        return true
+    }
+
+    func perform(_ request: Data, reply: @escaping @Sendable (String) -> Void) {
+        guard let peer = NSXPCConnection.current(), peer.effectiveUserIdentifier == owner,
+              peer.processIdentifier > 1, let command = FanCommand.decode(request) else {
+            reply(FanStop.refused.rawValue)
             return
         }
-        // Only one session can own the controller, even across fast user switching.
+        let id: UUID
+        let plan: FanPlan?
+        switch command {
+        case .ping:
+            reply(FanService.ready)
+            return
+        case .restore(let token):
+            id = token
+            plan = nil
+        case .start(let token, let arguments):
+            guard let validated = FanPlan(arguments: arguments) else { reply(FanStop.refused.rawValue); return }
+            id = token
+            plan = validated
+        }
+        let pid = peer.processIdentifier, uid = owner
+        Task {
+            let result = await Self.execute(id: id, pid: pid, uid: uid, plan: plan)
+            reply(result.rawValue)
+        }
+    }
+
+    private static func execute(id: UUID, pid: pid_t, uid: uid_t, plan: FanPlan?) async -> FanStop {
+        guard let link = FanLink(id: id, appPID: pid, appUID: uid) else { return .stopped }
+        // Keep the original lock name so SenseArc and an older DiskArc copy
+        // cannot claim the same fans, even across fast user switching.
         let lock = open("/private/var/run/local.desktop.DiskArc.fans.lock",
                         O_CREAT | O_RDWR | O_EXLOCK | O_NONBLOCK | O_NOFOLLOW | O_CLOEXEC, 0o600)
-        guard lock >= 0 else { print(FanStop.busy.rawValue); return }
+        guard lock >= 0 else { return .busy }
         defer { close(lock) }
-        if args.last == "release", args.count == 4 {
+        if plan == nil {
             guard link.receive(timeout: 1500), let smc = SMCReader(),
-                  smc.value("FNum") == 2, smc.value("Ftst") == 0 else { print(FanStop.unsupported.rawValue); return }
+                  smc.value("FNum") == 2, smc.value("Ftst") == 0 else { return .unsupported }
             let manual = Set((0...1).filter { smc.mode($0) == 1 })
             let restored = FanSession.release(manual, writer: smc) { usleep(100_000) }
-            print((restored ? FanStop.finished : .restoreFailed).rawValue)
-        } else if let plan = FanPlan(arguments: args.dropFirst(3).compactMap({ Int($0) })) {
-            print(await run(plan: plan, link: link).rawValue)
+            return restored ? .finished : .restoreFailed
         }
+        guard let plan else { return .refused }
+        return await run(plan: plan, link: link)
     }
 
     private static func run(plan: FanPlan, link: FanLink) async -> FanStop {

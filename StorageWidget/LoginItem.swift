@@ -30,7 +30,7 @@ struct LoginItem {
     }
 
     func configureIfNeeded() throws {
-        // Register once so removing DiskArc in System Settings survives the next launch.
+        // Register once so removing SenseArc in System Settings survives the next launch.
         guard isInstalled, !defaults.bool(forKey: configuredKey) else { return }
         switch status {
         case .notRegistered:

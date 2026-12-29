@@ -66,7 +66,10 @@ struct SensorView: View {
                 .padding(.leading, standalone ? 0 : 6)
                 .frame(maxHeight: .infinity)
                 .overlay(alignment: .leading) {
-                    if !standalone { Divider().offset(x: -WidgetGrid.spacing / 2) }
+                    if !standalone {
+                        Rectangle().fill(.separator).frame(width: 0.5)
+                            .offset(x: -WidgetGrid.spacing / 2)
+                    }
                 }
             }
         }
