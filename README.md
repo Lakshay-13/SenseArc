@@ -50,6 +50,8 @@ With one drive, the sensors sit beside the gauge. With more drives, they move be
 
 Turn on **Fans and temperatures** in Appearance. Each fan shows its measured RPM. The blades animate at 1/50 of that speed and respect Reduce Motion. A dash means the Mac didn’t provide a usable reading.
 
+The **CPU** number and filled bar show the average across active CPU sensors. A tiny sparkling dot inside the bar marks the hottest sensor in that same reading. The gap from the end of the fill to the dot shows how far the hottest reading is above average. The dot changes from green through amber to red. Hover over the row to see both temperatures. With fewer than two valid probes, SenseArc shows the CPU die reading alone.
+
 The widget reads sensors locally every three seconds while visible. Storage refreshes on drive events and every 20 seconds. Opening fan settings or running a fan session uses separate readings. SenseArc doesn’t upload readings or wallpaper images.
 
 <details>
@@ -59,7 +61,7 @@ Sensor availability depends on the Mac and macOS version. On the M3 Max, SenseAr
 
 | Label | Reading |
 | --- | --- |
-| CPU | CPU die temperature from `TCMb` |
+| CPU | Average and highest of the active `ftP` and `ftE` probes, with `TCMb` as the fallback |
 | GPU | Mean of the active `Tg` sensors |
 | PMIC | Hottest available power management IC sensor labeled `PMU tdie` |
 | Battery | Battery sensor `TB0T` |
@@ -84,7 +86,7 @@ The app uses undocumented hardware interfaces. See the [SMC protocol notes](http
 | --- | --- | --- |
 | Boost | 5,000 RPM on both fans, if both support it | No timer |
 | Manual | 1,000–4,000 RPM per fan | Up to 15 minutes |
-| Curve | 1,000–4,000 RPM based on the warmer of CPU and GPU | No timer |
+| Curve | 1,000–4,000 RPM based on the warmer of the CPU die (`TCMb`) and GPU | No timer |
 
 Manual and Curve use 50 RPM steps. If a setting falls below a fan’s hardware minimum, SenseArc shows the minimums for your Mac and raises that fan’s target to its minimum. Each fan also keeps its starting speed and system target as a floor.
 

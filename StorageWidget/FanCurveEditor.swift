@@ -12,7 +12,7 @@ struct FanCurveEditor: View {
     var body: some View {
         VStack(spacing: 10) {
             HStack(spacing: 5) {
-                Text("Warmer of CPU and GPU").foregroundStyle(.secondary)
+                Text("Warmer of CPU die and GPU").foregroundStyle(.secondary)
                 Spacer()
                 if let temperature {
                     Circle().fill(.orange).frame(width: 6, height: 6)

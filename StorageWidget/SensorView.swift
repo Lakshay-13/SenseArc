@@ -20,7 +20,7 @@ final class SensorMonitor: ObservableObject {
         polling = Task(priority: .utility) { [weak self] in
             let reader = SensorReader()
             while !Task.isCancelled {
-                let sample = await reader.sample()
+                let sample = await reader.sample(includeCPUProbes: true)
                 guard !Task.isCancelled, let self else { return }
                 if reading != sample { reading = sample }
                 try? await Task.sleep(for: .seconds(3), tolerance: .milliseconds(250))
@@ -112,11 +112,13 @@ struct SensorView: View {
     }
 
     private func temperature(_ source: ThermalSource) -> some View {
-        let value = monitor.reading.temperatures[source]
+        let value = monitor.reading.displayTemperature(for: source)
+        let highest = source == .cpu ? monitor.reading.cpuProbes?.highest : nil
         let degrees = value.map { "\(Int($0.rounded()))°C" } ?? "—"
+        let summary = highest.map { "CPU average \(degrees), highest \(Int($0.rounded()))°C" }
         let title = Text(source.rawValue).foregroundStyle(.secondary)
         let number = Text(degrees).fontWeight(.semibold).monospacedDigit()
-        let bar = TemperatureBar(fraction: value.map(source.fraction))
+        let bar = TemperatureBar(fraction: value.map(source.fraction), peak: highest.map(source.fraction))
         return Group {
             if isStrip {
                 VStack(spacing: 4) {
@@ -134,30 +136,62 @@ struct SensorView: View {
         .font(.system(size: isStrip ? 10 : 11, weight: .medium))
         .lineLimit(1)
         .minimumScaleFactor(0.85)
-        .help(source.detail)
+        .contentShape(Rectangle())
+        .help(summary ?? source.detail)
         .accessibilityElement(children: .ignore)
-        .accessibilityLabel("\(source.rawValue), \(value == nil ? "unavailable" : degrees)")
+        .accessibilityLabel(summary ?? "\(source.rawValue), \(value == nil ? "unavailable" : degrees)")
         .accessibilityIdentifier("temperature-\(source.rawValue)")
     }
 }
 
-private struct TemperatureBar: View {
+struct TemperatureBar: View {
     let fraction: Double?
+    let peak: Double?
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    private static let dotSize: CGFloat = 4
+
+    private static func hue(for fraction: Double) -> Double {
+        max(0, 0.54 - 0.6 * fraction)
+    }
+
+    static func peakCenter(_ peak: Double, width: CGFloat) -> CGFloat {
+        let inset = min(width / 2, dotSize / 2)
+        return min(width - inset, max(inset, width * peak))
+    }
+
+    private func peakDot(_ peak: Double) -> some View {
+        let hue = min(1.0 / 3, Self.hue(for: peak))
+        let color = Color(hue: hue, saturation: 0.9, brightness: 1)
+        return Circle().fill(color)
+            .frame(width: Self.dotSize, height: Self.dotSize)
+            .background(Circle().fill(.black.opacity(0.5)).padding(-0.5))
+            .overlay {
+                Image(systemName: "sparkle")
+                    .font(.system(size: 2.5, weight: .medium))
+                    .foregroundStyle(.white)
+                    .symbolEffect(.pulse, options: .repeating.speed(0.6), isActive: !reduceMotion)
+            }
+    }
 
     var body: some View {
         GeometryReader { proxy in
-            Capsule().fill(.primary.opacity(0.12))
-                .overlay(alignment: .leading) {
-                    if let fraction {
-                        let hue = max(0, 0.54 - 0.6 * fraction)
-                        Capsule().fill(Color(hue: hue, saturation: 0.76, brightness: 0.91))
-                            .frame(width: max(3, proxy.size.width * fraction))
-                            .animation(.easeInOut(duration: 0.4), value: fraction)
-                    }
+            ZStack(alignment: .leading) {
+                Capsule().fill(.primary.opacity(0.12))
+                if let fraction {
+                    let hue = Self.hue(for: fraction)
+                    Capsule().fill(Color(hue: hue, saturation: 0.76, brightness: 0.91))
+                        .frame(width: max(3, proxy.size.width * fraction))
                 }
+                if let peak {
+                    peakDot(peak)
+                        .position(x: Self.peakCenter(peak, width: proxy.size.width), y: proxy.size.height / 2)
+                }
+            }
+            .animation(reduceMotion ? nil : .easeInOut(duration: 0.4), value: fraction)
+            .animation(reduceMotion ? nil : .easeInOut(duration: 0.4), value: peak)
         }
         .frame(height: 5)
-        .clipped()
+        .clipShape(Capsule())
     }
 }
 

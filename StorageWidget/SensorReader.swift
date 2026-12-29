@@ -34,9 +34,28 @@ enum ThermalSource: String, CaseIterable, Sendable {
     }
 }
 
+struct CPUProbeSummary: Equatable, Sendable {
+    let average: Double
+    let highest: Double
+
+    init?(_ samples: [Double]) {
+        let valid = samples.compactMap(SensorReading.temperature)
+        guard valid.count >= 2, let highest = valid.max() else { return nil }
+        average = valid.reduce(0, +) / Double(valid.count)
+        self.highest = highest
+    }
+}
+
 struct SensorReading: Equatable, Sendable {
     var fans: [Int?] = []
     var temperatures: [ThermalSource: Double] = [:]
+    var cpuProbes: CPUProbeSummary?
+
+    // Fan snapshots always use the original die reading in temperatures.
+    func displayTemperature(for source: ThermalSource) -> Double? {
+        if source == .cpu, let cpuProbes { return cpuProbes.average }
+        return temperatures[source]
+    }
 
     static func rpm(_ value: Double?) -> Int? {
         guard let value, (0...30_000).contains(value) else { return nil }
@@ -61,10 +80,11 @@ struct SensorReading: Equatable, Sendable {
 
 // Serialize device reads off the main actor. A new session discovers keys only once.
 actor SensorReader {
+    private var cpuKeys: [String]?
     private var gpuKeys: [String]?
     private lazy var hid = HIDTemperatureReader()
 
-    func sample() -> SensorReading {
+    func sample(includeCPUProbes: Bool = false) -> SensorReading {
         var reading = SensorReading()
         if let smc = SMCReader() {
             let count = smc.value("FNum").map { Int(min(2, max(0, $0))) } ?? 2
@@ -72,6 +92,12 @@ actor SensorReader {
             reading.temperatures[.battery] = SensorReading.temperature(smc.value("TB0T"))
             #if arch(arm64)
             reading.temperatures[.cpu] = SensorReading.temperature(smc.value("TCMb"))
+            if includeCPUProbes {
+                if cpuKeys == nil {
+                    cpuKeys = smc.keys(prefix: "ftP") + smc.keys(prefix: "ftE")
+                }
+                reading.cpuProbes = CPUProbeSummary((cpuKeys ?? []).compactMap(smc.value))
+            }
             reading.temperatures[.ssd] = SensorReading.temperature(smc.value("TH0x"))
             if gpuKeys == nil {
                 let keys = smc.keys(prefix: "Tg")

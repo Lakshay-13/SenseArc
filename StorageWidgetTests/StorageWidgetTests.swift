@@ -200,12 +200,49 @@ final class StorageWidgetTests: XCTestCase {
         XCTAssertEqual(ThermalSource.allCases, [.cpu, .gpu, .pmic, .battery, .ssd])
     }
 
+    func testCPUAverageAndHighestUseTheSameActiveProbes() throws {
+        let probes = try XCTUnwrap(CPUProbeSummary([0, .nan, 72.5, 82, 255, .infinity, 94.5]))
+        XCTAssertEqual(probes.average, 83)
+        XCTAssertEqual(probes.highest, 94.5)
+        let reading = SensorReading(temperatures: [.cpu: 96, .gpu: 85], cpuProbes: probes)
+        XCTAssertEqual(reading.displayTemperature(for: .cpu), 83)
+        XCTAssertEqual(reading.displayTemperature(for: .gpu), 85)
+        XCTAssertEqual(FanSnapshot(fans: [], temperatures: reading.temperatures).hottestProcessor, 96)
+    }
+
+    func testCPUDisplayFallsBackWithoutMultipleValidProbes() {
+        for samples in [[], [0, .nan], [85, 255]] as [[Double]] {
+            let reading = SensorReading(temperatures: [.cpu: 91], cpuProbes: CPUProbeSummary(samples))
+            XCTAssertNil(reading.cpuProbes)
+            XCTAssertEqual(reading.displayTemperature(for: .cpu), 91)
+        }
+        XCTAssertNil(SensorReading().displayTemperature(for: .cpu))
+        let probesOnly = SensorReading(cpuProbes: CPUProbeSummary([60, 80]))
+        XCTAssertEqual(probesOnly.displayTemperature(for: .cpu), 70)
+        XCTAssertNil(probesOnly.temperatures[.cpu])
+    }
+
+    @MainActor
+    func testPeakDotTracksTheTemperatureGapInsideTheBar() {
+        let cpu = ThermalSource.cpu
+        for width: CGFloat in [61, 76, 160] {
+            let endOfFill = width * cpu.fraction(80)
+            XCTAssertEqual(TemperatureBar.peakCenter(cpu.fraction(80), width: width), endOfFill)
+            XCTAssertEqual(TemperatureBar.peakCenter(cpu.fraction(90), width: width) - endOfFill,
+                           width * 10 / 80, accuracy: 0.001)
+            XCTAssertEqual(TemperatureBar.peakCenter(cpu.fraction(10), width: width), 2)
+            XCTAssertEqual(TemperatureBar.peakCenter(cpu.fraction(105), width: width), width - 2)
+        }
+    }
+
     @MainActor
     func testFiveTemperaturesFitBesideOneDriveAndBelowMultipleDrives() {
         let hot = SensorReading(fans: [5300, 5700], temperatures: [
             .cpu: 105, .gpu: 100, .battery: 41, .pmic: 102, .ssd: 100
         ])
-        for reading in [hot, SensorReading()] {
+        var withPeak = hot
+        withPeak.cpuProbes = CPUProbeSummary([100, 110])
+        for reading in [hot, withPeak, SensorReading()] {
             let monitor = SensorMonitor(reading: reading)
             for style in GaugeStyle.allCases {
                 for count in [1, 2, 3, 4] {
