@@ -154,6 +154,62 @@ final class StorageWidgetTests: XCTestCase {
         }
     }
 
+    func testSensorLayoutKeepsDrivesVisibleAndTopRightAligned() {
+        let screen = CGRect(x: 0, y: 0, width: 1728, height: 1085)
+        for style in GaugeStyle.allCases {
+            for count in [0, 1, 2, 3, 4, 6] {
+                var display = WidgetDisplay(gaugeStyle: style, showsCombinedStorage: true)
+                let storage = WidgetGrid(driveCount: count, display: display)
+                display.showsSensors = true
+                let combined = WidgetGrid(driveCount: count, display: display)
+                XCTAssertEqual(combined.columns, storage.columns)
+                XCTAssertEqual(combined.rows, storage.rows)
+                XCTAssertEqual(combined.showsSummary, storage.showsSummary)
+                XCTAssertEqual(combined.sensorsBesideDrive, count <= 1)
+                XCTAssertEqual(combined.showsSensorStrip, count > 1)
+                XCTAssertEqual(combined.width, count <= 1 ? 350 : storage.width)
+                let strip = WidgetGrid.sensorStripHeight + WidgetGrid.spacing
+                XCTAssertEqual(combined.height, storage.height + (count <= 1 ? 0 : strip))
+                let frame = WidgetPlacement().frame(for: combined, in: screen)
+                XCTAssertEqual(frame.maxX, screen.maxX - 120)
+                XCTAssertEqual(frame.maxY, screen.maxY - 12)
+            }
+        }
+    }
+
+    func testSMCSensorDecodingRejectsInvalidTypesAndTruncatedData() {
+        XCTAssertEqual(SMCReader.decode("flt ", bytes: [0, 0, 0x78, 0x42]), 62)
+        XCTAssertEqual(SMCReader.decode("fpe2", bytes: [0x1f, 0x40]), 2000)
+        XCTAssertEqual(SMCReader.decode("sp78", bytes: [0x20, 0x80]), 32.5)
+        XCTAssertEqual(SMCReader.decode("ui8 ", bytes: [2]), 2)
+        XCTAssertEqual(SMCReader.decode("ui32", bytes: [0, 0, 1, 2]), 258)
+        XCTAssertNil(SMCReader.decode("flt ", bytes: [0]))
+        XCTAssertNil(SMCReader.decode("flt ", bytes: [0, 0, 0xc0, 0x7f]))
+        XCTAssertNil(SMCReader.decode("ioft", bytes: [0, 0, 0, 0]))
+    }
+
+    func testFansStopAtZeroAndSpeedTracksActualRPM() {
+        XCTAssertEqual(SensorReading.rpm(0), 0)
+        XCTAssertEqual(SensorReading.rpm(2101.96), 2102)
+        XCTAssertNil(SensorReading.rpm(-1))
+        XCTAssertNil(SensorReading.rpm(.infinity))
+        XCTAssertEqual(SensorReading.animationSpeed(rpm: nil), 0)
+        XCTAssertEqual(SensorReading.animationSpeed(rpm: 0), 0)
+        XCTAssertEqual(SensorReading.animationSpeed(rpm: 3000), 2 * SensorReading.animationSpeed(rpm: 1500))
+    }
+
+    func testTemperatureScalesAndInactiveProbes() {
+        XCTAssertEqual(SensorReading.mean([0, -3, .nan, 5, 54, 60, 255]), 57)
+        XCTAssertNil(SensorReading.mean([0, .infinity]))
+        XCTAssertNil(SensorReading.temperature(nil))
+        for source in ThermalSource.allCases {
+            XCTAssertEqual(source.fraction(0), 0)
+            XCTAssertLessThan(source.fraction(28), source.fraction(40))
+            XCTAssertEqual(source.fraction(120), 1)
+        }
+        XCTAssertGreaterThan(ThermalSource.battery.fraction(40), ThermalSource.cpu.fraction(40))
+    }
+
     func testCombinedStorageDeduplicatesAPFSAndTracksUnavailableDrives() throws {
         let shared = StoragePool(id: .apfs("disk3"), space: DriveSpace(total: 100, free: 40))
         let separate = StoragePool(id: .filesystem("disk5s1"), space: DriveSpace(total: 50, free: 10))
@@ -205,8 +261,12 @@ final class StorageWidgetTests: XCTestCase {
         settings.display.gaugeStyle = .arc
         settings.display.showsCombinedStorage = true
         settings.display.showsPercentages = true
+        settings.display.showsSensors = true
         let reopened = AppearanceStore(defaults: defaults)
-        XCTAssertEqual(reopened.display, WidgetDisplay(gaugeStyle: .arc, showsCombinedStorage: true, showsPercentages: true))
+        XCTAssertEqual(reopened.display, WidgetDisplay(gaugeStyle: .arc, showsCombinedStorage: true,
+                                                       showsPercentages: true, showsSensors: true))
+        reopened.display.showsSensors = false
+        XCTAssertFalse(AppearanceStore(defaults: defaults).display.showsSensors)
     }
 
     @MainActor

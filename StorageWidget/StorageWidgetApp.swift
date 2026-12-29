@@ -7,6 +7,7 @@ import UniformTypeIdentifiers
 @MainActor
 final class StorageWidgetApp: NSObject, NSApplicationDelegate, NSOpenSavePanelDelegate, NSMenuDelegate {
     private let storage = StorageMonitor()
+    private let sensors = SensorMonitor()
     private let appearance = AppearanceStore()
     private let loginItem = LoginItem()
     private var desktop: DesktopPanel!
@@ -37,6 +38,10 @@ final class StorageWidgetApp: NSObject, NSApplicationDelegate, NSOpenSavePanelDe
             observe(workspace, name: name) { $0.storage.scheduleScan() }
         }
         observe(workspace, name: NSWorkspace.activeSpaceDidChangeNotification) { $0.refreshAppearance() }
+        observe(workspace, name: NSWorkspace.willSleepNotification) { $0.sensors.setActive(false) }
+        observe(workspace, name: NSWorkspace.didWakeNotification) {
+            $0.sensors.setActive($0.desktop.isVisible && $0.appearance.display.showsSensors)
+        }
         observe(.default, name: NSColor.systemColorsDidChangeNotification) { $0.appearance.refreshTheme() }
         observe(.default, name: NSApplication.didChangeScreenParametersNotification) {
             $0.fitWidget(to: $0.widgetLayout)
@@ -56,6 +61,7 @@ final class StorageWidgetApp: NSObject, NSApplicationDelegate, NSOpenSavePanelDe
 
     func applicationWillTerminate(_ notification: Notification) {
         storage.stop()
+        sensors.setActive(false)
         for (center, token) in notifications { center.removeObserver(token) }
         timers.forEach { $0.invalidate() }
     }
@@ -86,7 +92,7 @@ final class StorageWidgetApp: NSObject, NSApplicationDelegate, NSOpenSavePanelDe
                                          secondaryDisplay: screen.secondaryDisplayID))
         }
 
-        let hosting = DesktopHostingView(rootView: WidgetView(storage: storage, appearance: appearance) { [weak self] in
+        let hosting = DesktopHostingView(rootView: WidgetView(storage: storage, appearance: appearance, sensors: sensors) { [weak self] in
             self?.showAppearance()
         })
         hosting.sizingOptions = []
@@ -95,6 +101,7 @@ final class StorageWidgetApp: NSObject, NSApplicationDelegate, NSOpenSavePanelDe
         layoutObservation = storage.$reading.combineLatest(appearance.$display).sink { [weak self] reading, display in
             guard let self else { return }
             let layout = WidgetGrid(driveCount: reading.drives.count, display: display)
+            sensors.setActive(desktop.isVisible && display.showsSensors)
             if placement == nil, reading.status == .ready {
                 placement = initialPlacement(for: layout)
                 placement?.save()
@@ -196,6 +203,7 @@ final class StorageWidgetApp: NSObject, NSApplicationDelegate, NSOpenSavePanelDe
             desktop.orderOut(nil)
         }
         visibilityItem?.title = visible ? "Hide Desktop Widget" : "Show Desktop Widget"
+        sensors.setActive(visible && appearance.display.showsSensors)
         UserDefaults.standard.set(visible, forKey: "widgetVisible")
     }
 

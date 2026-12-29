@@ -1,0 +1,195 @@
+import Foundation
+import IOKit
+import IOKit.hidsystem
+
+enum ThermalSource: String, CaseIterable, Sendable {
+    case cpu = "CPU"
+    case gpu = "GPU"
+    case battery = "Battery"
+    case pmic = "PMIC"
+
+    // Display scales only. These are not hardware limits or alarms.
+    var scale: ClosedRange<Double> { self == .battery ? 15...50 : 20...100 }
+
+    func fraction(_ temperature: Double) -> Double {
+        let range = scale
+        return min(1, max(0, (temperature - range.lowerBound) / (range.upperBound - range.lowerBound)))
+    }
+
+    var detail: String {
+        switch self {
+        case .cpu: "CPU die temperature"
+        case .gpu: "Average of active GPU sensors"
+        case .battery: "Battery temperature"
+        case .pmic: "Power management IC · hottest reported PMU die sensor"
+        }
+    }
+}
+
+struct SensorReading: Equatable, Sendable {
+    var fans: [Int?] = []
+    var temperatures: [ThermalSource: Double] = [:]
+
+    static func rpm(_ value: Double?) -> Int? {
+        guard let value, (0...30_000).contains(value) else { return nil }
+        return Int(value.rounded())
+    }
+
+    static func temperature(_ value: Double?) -> Double? {
+        guard let value, (10...130).contains(value) else { return nil }
+        return value
+    }
+
+    static func mean(_ values: [Double]) -> Double? {
+        let valid = values.compactMap(temperature)
+        return valid.isEmpty ? nil : valid.reduce(0, +) / Double(valid.count)
+    }
+
+    static func animationSpeed(rpm: Int?) -> Double {
+        // Slow the visual rotation down 50x so the blades remain distinguishable.
+        min(3, Double(max(0, rpm ?? 0)) / 3000)
+    }
+}
+
+// Serialize device reads off the main actor. A new session discovers keys only once.
+actor SensorReader {
+    private var gpuKeys: [String]?
+    private lazy var pmu = PMUDieReader()
+
+    func sample() -> SensorReading {
+        var reading = SensorReading()
+        if let smc = SMCReader() {
+            let count = smc.value("FNum").map { Int(min(2, max(0, $0))) } ?? 2
+            reading.fans = (0..<count).map { SensorReading.rpm(smc.value("F\($0)Ac")) }
+            reading.temperatures[.battery] = SensorReading.temperature(smc.value("TB0T"))
+            #if arch(arm64)
+            reading.temperatures[.cpu] = SensorReading.temperature(smc.value("TCMb"))
+            if gpuKeys == nil {
+                let keys = smc.keys(prefix: "Tg")
+                if !keys.isEmpty { gpuKeys = keys }
+            }
+            reading.temperatures[.gpu] = SensorReading.mean((gpuKeys ?? []).compactMap(smc.value))
+            #else
+            reading.temperatures[.cpu] = SensorReading.temperature(smc.value("TC0D") ?? smc.value("TC0P"))
+            reading.temperatures[.gpu] = SensorReading.temperature(smc.value("TG0D") ?? smc.value("TG0P"))
+            #endif
+        }
+        reading.temperatures[.pmic] = pmu?.hottestDie()
+        return reading
+    }
+}
+
+// Read-only AppleSMC user client. Its undocumented 80-byte packet has fixed offsets.
+// Keep the command set limited to reads and tolerate unavailable keys or formats.
+final class SMCReader {
+    private enum Command: UInt8 { case read = 5, keyAtIndex = 8, info = 9 }
+    private var connection: io_connect_t = 0
+
+    init?() {
+        let service = IOServiceGetMatchingService(kIOMainPortDefault, IOServiceMatching("AppleSMC"))
+        guard service != IO_OBJECT_NULL else { return nil }
+        defer { IOObjectRelease(service) }
+        guard IOServiceOpen(service, mach_task_self_, 0, &connection) == KERN_SUCCESS else { return nil }
+    }
+
+    deinit {
+        if connection != 0 { IOServiceClose(connection) }
+    }
+
+    private func request(_ command: Command, key: String = "", size: UInt8 = 0, index: UInt32 = 0) -> [UInt8]? {
+        var input = [UInt8](repeating: 0, count: 80)
+        var output = input
+        if command != .keyAtIndex {
+            guard key.utf8.count == 4 else { return nil }
+            input.replaceSubrange(0..<4, with: key.utf8.reversed())
+        }
+        input[28] = size
+        input[42] = command.rawValue
+        input.withUnsafeMutableBytes { $0.storeBytes(of: index.littleEndian, toByteOffset: 44, as: UInt32.self) }
+        var length = output.count
+        let result = IOConnectCallStructMethod(connection, 2, &input, input.count, &output, &length)
+        guard result == KERN_SUCCESS, length == output.count, output[40] == 0 else { return nil }
+        return output
+    }
+
+    func value(_ key: String) -> Double? {
+        guard let info = request(.info, key: key), (1...4).contains(info[28]),
+              info[29...31].allSatisfy({ $0 == 0 }),
+              let packet = request(.read, key: key, size: info[28]) else { return nil }
+        let type = String(decoding: info[32..<36].reversed(), as: UTF8.self)
+        return Self.decode(type, bytes: Array(packet[48..<(48 + Int(info[28]))]))
+    }
+
+    static func decode(_ type: String, bytes: [UInt8]) -> Double? {
+        switch (type, bytes.count) {
+        case ("flt ", 4):
+            let bits = bytes.withUnsafeBytes { $0.loadUnaligned(as: UInt32.self) }
+            let value = Float(bitPattern: UInt32(littleEndian: bits))
+            return value.isFinite ? Double(value) : nil
+        case ("fpe2", 2): return Double(Int(bytes[0]) * 256 + Int(bytes[1])) / 4
+        case ("sp78", 2): return Double(Int8(bitPattern: bytes[0])) + Double(bytes[1]) / 256
+        case ("ui8 ", 1): return Double(bytes[0])
+        case ("ui32", 4): return Double(bytes.reduce(UInt32(0)) { ($0 << 8) | UInt32($1) })
+        default: return nil
+        }
+    }
+
+    // Apple Silicon's key index is sorted. Find the first match without scanning every key.
+    func keys(prefix: String) -> [String] {
+        guard let count = value("#KEY"), (1...16384).contains(count) else { return [] }
+        func name(_ index: Int) -> String? {
+            guard let packet = request(.keyAtIndex, index: UInt32(index)) else { return nil }
+            return String(decoding: packet[0..<4].reversed(), as: UTF8.self)
+        }
+        var low = 0, high = Int(count)
+        while low < high {
+            let mid = (low + high) / 2
+            guard let key = name(mid) else { return [] }
+            if key < prefix { low = mid + 1 } else { high = mid }
+        }
+        var matches: [String] = []
+        for index in low..<min(Int(count), low + 128) {
+            guard let key = name(index), key.hasPrefix(prefix) else { break }
+            matches.append(key)
+        }
+        return matches
+    }
+}
+
+// Resolve optional HID functions at runtime so their absence affects only the PMIC row.
+private struct PMUDieReader {
+    private typealias Create = @convention(c) (CFAllocator?) -> Unmanaged<IOHIDEventSystemClient>?
+    private typealias Match = @convention(c) (IOHIDEventSystemClient, CFDictionary) -> Int32
+    private typealias CopyEvent = @convention(c) (IOHIDServiceClient, Int64, Int32, Int64) -> Unmanaged<CFTypeRef>?
+    private typealias FloatValue = @convention(c) (CFTypeRef, UInt32) -> Double
+
+    private let client: IOHIDEventSystemClient
+    private let copyEvent: CopyEvent
+    private let floatValue: FloatValue
+
+    init?() {
+        guard let handle = dlopen(nil, RTLD_LAZY) else { return nil }
+        defer { dlclose(handle) }
+        guard let create = dlsym(handle, "IOHIDEventSystemClientCreate"),
+              let match = dlsym(handle, "IOHIDEventSystemClientSetMatching"),
+              let copy = dlsym(handle, "IOHIDServiceClientCopyEvent"),
+              let float = dlsym(handle, "IOHIDEventGetFloatValue"),
+              let client = unsafeBitCast(create, to: Create.self)(nil)?.takeRetainedValue() else { return nil }
+        self.client = client
+        self.copyEvent = unsafeBitCast(copy, to: CopyEvent.self)
+        self.floatValue = unsafeBitCast(float, to: FloatValue.self)
+        let filter = ["PrimaryUsagePage": 0xff00, "PrimaryUsage": 5] as CFDictionary
+        _ = unsafeBitCast(match, to: Match.self)(client, filter)
+    }
+
+    func hottestDie() -> Double? {
+        guard let services = IOHIDEventSystemClientCopyServices(client) as? [IOHIDServiceClient] else { return nil }
+        let temperatureEvent: Int64 = 15
+        return services.compactMap { service -> Double? in
+            guard let name = IOHIDServiceClientCopyProperty(service, "Product" as CFString) as? String,
+                  name.hasPrefix("PMU tdie"),
+                  let event = copyEvent(service, temperatureEvent, 0, 0)?.takeRetainedValue() else { return nil }
+            return SensorReading.temperature(floatValue(event, UInt32(temperatureEvent) << 16))
+        }.max()
+    }
+}

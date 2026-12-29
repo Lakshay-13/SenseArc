@@ -10,6 +10,7 @@ DiskArc is a native macOS desktop widget that shows how much space is used and f
 - **Three gauge styles.** Choose a bar, a full ring, or an open arc. Turn on percentages to show the share used and free beside each capacity reading.
 - **Combined storage.** Show total, used, and free space across drives with readable capacity. With only one drive connected, DiskArc hides the total and shrinks the widget. When a second drive connects, DiskArc restores your previous setting. Use **Appearance → Drives in Total** to choose which drives count. Every connected drive still has its own gauge. Shared APFS containers count once in the total when any selected drive contributes them.
 - **Accent colors.** Follow the macOS accent, pick a swatch from the current wallpaper, or set an exact color with a hex value. The widget mark follows the selected accent.
+- **Fans and temperatures.** See the actual RPM of up to two fans and color-coded temperature bars for the CPU, GPU, battery, and power management IC (PMIC).
 
 ## Use DiskArc
 
@@ -24,6 +25,16 @@ Choose **Move to Top Right** from the DiskArc menu to return the widget to the p
 Open DiskArc once from `/Applications` or `~/Applications`. It registers with macOS to start when you sign in, including after a restart. A checkmark beside **Open at Login** in the DiskArc menu means it’s enabled. Click it to turn automatic startup off or back on. DiskArc also respects changes you make in System Settings.
 
 If macOS needs your approval, choose **Manage Login Items in System Settings** from the DiskArc menu. If you previously hid the panel, choose **Show Desktop Widget** to make it visible again.
+
+### Fans and temperatures
+
+Enable **Appearance → Show fans and temperatures**. With one drive, the readings sit beside the drive gauge. With multiple drives they appear below the storage readings. DiskArc samples locally every three seconds and pauses when you hide the widget or turn off the option.
+
+Each fan icon spins at one fiftieth of its measured speed so you can see the blades. A stopped fan reads **0 RPM**. The icons stay still when macOS Reduce Motion is enabled. DiskArc only reads sensors and never adjusts the fans.
+
+On the M3 Max, the CPU reading comes from the controller’s `TCMb` value, the GPU shows the average of active `Tg` sensors, and the battery uses `TB0T`. PMIC shows the hottest available sensor with a `PMU tdie` label. Bar colors use a 15–50°C scale for the battery and 20–100°C for the other sensors. These scales are visual guides only. The numeric readings can extend beyond them.
+
+Sensor support varies by Mac and macOS version. A dash means no usable reading was available. The implementation uses undocumented interfaces described in the [SMC protocol notes](https://github.com/omar16100/fanpro/blob/main/docs/smc_reference.md), [iSMC sensor list](https://github.com/dkorunic/iSMC/blob/master/smc/sensors.go), and [Stats sensor mappings](https://github.com/exelban/stats/blob/master/Modules/Sensors/values.swift).
 
 ### Storage and appearance
 
@@ -54,7 +65,7 @@ xcodebuild -project StorageWidget.xcodeproj -scheme StorageWidget \
   -derivedDataPath .build test
 ```
 
-The tests check login item registration, drive discovery, dragging, placement across displays, grid sizing, combined capacity, saved display and drive selections, and color modes. Login tests use a simulated service. The wallpaper test uses the current desktop image when available.
+The tests check login item registration, drive discovery, dragging, placement across displays, grid sizing, combined capacity, sensor decoding, fan speeds, temperature scales, saved preferences, and color modes. Login tests use a simulated service. The wallpaper test uses the current desktop image when available.
 
 ## License
 

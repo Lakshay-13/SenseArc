@@ -99,6 +99,7 @@ struct WidgetDisplay: Equatable {
     var gaugeStyle: GaugeStyle = .bar
     var showsCombinedStorage = false
     var showsPercentages = false
+    var showsSensors = false
     var excludedDriveIDs: Set<Drive.PreferenceID> = []
 }
 
@@ -109,11 +110,14 @@ struct WidgetGrid {
     static let headerHeight: CGFloat = 26
     static let settingsWidth: CGFloat = 27
     static let summaryHeight: CGFloat = 72
+    static let sensorStripHeight: CGFloat = 77
 
     let columns: Int
     let rows: Int
     let driveHeight: CGFloat
     let showsSummary: Bool
+    let sensorsBesideDrive: Bool
+    let showsSensorStrip: Bool
 
     init(driveCount: Int, display: WidgetDisplay = WidgetDisplay()) {
         let count = max(driveCount, 1)
@@ -121,10 +125,13 @@ struct WidgetGrid {
         rows = (count + columns - 1) / columns
         driveHeight = display.gaugeStyle == .bar ? 114 : 160
         showsSummary = display.showsCombinedStorage && driveCount >= WidgetDisplay.minimumCombinedDriveCount
+        sensorsBesideDrive = display.showsSensors && count == 1
+        showsSensorStrip = display.showsSensors && count > 1
     }
 
     var width: CGFloat {
-        CGFloat(columns) * Self.cardWidth + CGFloat(columns - 1) * Self.spacing + 2 * Self.padding
+        let widthColumns = sensorsBesideDrive ? 2 : columns
+        return CGFloat(widthColumns) * Self.cardWidth + CGFloat(widthColumns - 1) * Self.spacing + 2 * Self.padding
     }
 
     var gridHeight: CGFloat {
@@ -132,7 +139,9 @@ struct WidgetGrid {
     }
 
     var surroundingHeight: CGFloat {
-        Self.headerHeight + Self.spacing + 2 * Self.padding + (showsSummary ? Self.summaryHeight + Self.spacing : 0)
+        Self.headerHeight + Self.spacing + 2 * Self.padding
+            + (showsSummary ? Self.summaryHeight + Self.spacing : 0)
+            + (showsSensorStrip ? Self.sensorStripHeight + Self.spacing : 0)
     }
 
     var height: CGFloat { gridHeight + surroundingHeight }

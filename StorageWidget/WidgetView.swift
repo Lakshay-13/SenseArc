@@ -3,6 +3,7 @@ import SwiftUI
 struct WidgetView: View {
     @ObservedObject var storage: StorageMonitor
     @ObservedObject var appearance: AppearanceStore
+    let sensors: SensorMonitor
     let showAppearance: () -> Void
 
     @Environment(\.colorScheme) private var colorScheme
@@ -17,17 +18,27 @@ struct WidgetView: View {
             let available = max(0, proxy.size.height - layout.surroundingHeight)
             VStack(spacing: WidgetGrid.spacing) {
                 header
-                if drives.isEmpty {
-                    emptyState.frame(maxWidth: .infinity, maxHeight: .infinity)
-                } else if layout.gridHeight > available + 0.5 {
-                    ScrollView { grid(layout) }
-                        .scrollIndicators(.hidden)
-                        .frame(height: available)
-                } else {
-                    grid(layout)
+                HStack(spacing: WidgetGrid.spacing) {
+                    if drives.isEmpty {
+                        emptyState.frame(maxWidth: .infinity, maxHeight: .infinity)
+                    } else if layout.gridHeight > available + 0.5 {
+                        ScrollView { grid(layout) }
+                            .scrollIndicators(.hidden)
+                            .frame(height: available)
+                    } else {
+                        grid(layout)
+                    }
+                    if layout.sensorsBesideDrive {
+                        SensorView(monitor: sensors, accent: accent, compact: appearance.display.gaugeStyle == .bar)
+                            .frame(width: WidgetGrid.cardWidth, height: available)
+                    }
                 }
                 if layout.showsSummary {
                     CombinedStorageView(drives: drives, display: appearance.display, accent: accent)
+                }
+                if layout.showsSensorStrip {
+                    SensorView(monitor: sensors, accent: accent, compact: false, isStrip: true)
+                        .frame(height: WidgetGrid.sensorStripHeight)
                 }
             }
             .padding(WidgetGrid.padding)

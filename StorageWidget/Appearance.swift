@@ -68,6 +68,7 @@ final class AppearanceStore: ObservableObject {
             defaults.set(display.gaugeStyle.rawValue, forKey: "gaugeStyle")
             defaults.set(display.showsCombinedStorage, forKey: "showsCombinedStorage")
             defaults.set(display.showsPercentages, forKey: "showsPercentages")
+            defaults.set(display.showsSensors, forKey: "showsSensors")
             if display.excludedDriveIDs != oldValue.excludedDriveIDs {
                 let uuids = display.excludedDriveIDs.compactMap { id -> String? in
                     if case .uuid(let value) = id { return value.uuidString }
@@ -98,6 +99,7 @@ final class AppearanceStore: ObservableObject {
             gaugeStyle: defaults.string(forKey: "gaugeStyle").flatMap(GaugeStyle.init(rawValue:)) ?? .bar,
             showsCombinedStorage: defaults.bool(forKey: "showsCombinedStorage"),
             showsPercentages: defaults.bool(forKey: "showsPercentages"),
+            showsSensors: defaults.bool(forKey: "showsSensors"),
             excludedDriveIDs: Set(excludedDriveIDs)
         )
         wallpaperIndex = defaults.integer(forKey: "wallpaperIndex")

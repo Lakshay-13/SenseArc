@@ -1,7 +1,7 @@
 import SwiftUI
 
 struct AppearanceView: View {
-    static let windowSize = CGSize(width: 382, height: 356)
+    static let windowSize = CGSize(width: 382, height: 388)
 
     @ObservedObject var appearance: AppearanceStore
     @ObservedObject var storage: StorageMonitor
@@ -106,6 +106,10 @@ struct AppearanceView: View {
                         .foregroundStyle(.secondary)
                 }
             }
+
+            Toggle("Show fans and temperatures", isOn: $appearance.display.showsSensors)
+                .toggleStyle(.checkbox)
+                .accessibilityIdentifier("show-sensors")
         }
     }
 

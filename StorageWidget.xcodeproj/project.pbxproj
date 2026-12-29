@@ -10,6 +10,7 @@
 		03BC4BA206D09616873377CA /* WallpaperPalette.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0347C388DA09F530CA4E13AB /* WallpaperPalette.swift */; };
 		079AA05CBBA1B62BED652DCB /* DiskArc.icon in Resources */ = {isa = PBXBuildFile; fileRef = D1DED097C70E4552F73338AA /* DiskArc.icon */; };
 		1AFD02ABA0B14C17724B8905 /* StorageWidgetApp.swift in Sources */ = {isa = PBXBuildFile; fileRef = 30917907A2C75071B42805C2 /* StorageWidgetApp.swift */; };
+		79A6A1C317124271832703AB /* SensorReader.swift in Sources */ = {isa = PBXBuildFile; fileRef = 864ABC82160149F98874FA90 /* SensorReader.swift */; };
 		1E12D533AF38567766537A63 /* StorageWidgetTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 56AEBEAF18855C2111FA13A8 /* StorageWidgetTests.swift */; };
 		38E000940A65424BB9F5F671 /* DesktopPanel.swift in Sources */ = {isa = PBXBuildFile; fileRef = 304B97BC3308424298C32391 /* DesktopPanel.swift */; };
 		1E14231664B79109A6516F08 /* Drive.swift in Sources */ = {isa = PBXBuildFile; fileRef = C3B8150EAD76682CC9BEF52B /* Drive.swift */; };
@@ -23,6 +24,8 @@
 		8FEE9BE58BA74912A859967C /* DiskArcMark.swift in Sources */ = {isa = PBXBuildFile; fileRef = D9D5156C637E4F78A3DE9B7F /* DiskArcMark.swift */; };
 		AB55DA7320A145E0A514D682 /* DiskArcMark.swift in Sources */ = {isa = PBXBuildFile; fileRef = D9D5156C637E4F78A3DE9B7F /* DiskArcMark.swift */; };
 		C6D85F36A0A0E3D94436F686 /* AppearanceView.swift in Sources */ = {isa = PBXBuildFile; fileRef = D82B7DA148AA576904B60621 /* AppearanceView.swift */; };
+		C3910BE514E44F6383857670 /* SensorReader.swift in Sources */ = {isa = PBXBuildFile; fileRef = 864ABC82160149F98874FA90 /* SensorReader.swift */; };
+		421F86298A06494F9DFB2C32 /* SensorView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5C57E2C22FBA4D65BE5830AB /* SensorView.swift */; };
 		CF124FB418E15A1D8A7065D3 /* StorageMonitor.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0F7935360362A87B2031F5AD /* StorageMonitor.swift */; };
 		F3945FEBAA614061BC2148F0 /* DesktopPanel.swift in Sources */ = {isa = PBXBuildFile; fileRef = 304B97BC3308424298C32391 /* DesktopPanel.swift */; };
 		DB1891C06D7E71EFF5F98CC7 /* Drive.swift in Sources */ = {isa = PBXBuildFile; fileRef = C3B8150EAD76682CC9BEF52B /* Drive.swift */; };
@@ -31,6 +34,8 @@
 
 /* Begin PBXFileReference section */
 		0347C388DA09F530CA4E13AB /* WallpaperPalette.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WallpaperPalette.swift; sourceTree = "<group>"; };
+		864ABC82160149F98874FA90 /* SensorReader.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SensorReader.swift; sourceTree = "<group>"; };
+		5C57E2C22FBA4D65BE5830AB /* SensorView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SensorView.swift; sourceTree = "<group>"; };
 		0F7935360362A87B2031F5AD /* StorageMonitor.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = StorageMonitor.swift; sourceTree = "<group>"; };
 		18F140E95B5DDE69A593E639 /* Appearance.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Appearance.swift; sourceTree = "<group>"; };
 		2B6081149A94889CD1810805 /* DiskArc.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = DiskArc.app; sourceTree = BUILT_PRODUCTS_DIR; };
@@ -76,6 +81,8 @@
 				C3B8150EAD76682CC9BEF52B /* Drive.swift */,
 				8FDF661573C3F9356E3E31B1 /* DriveScanner.swift */,
 				A70245DFD720497FA1D552D3 /* LoginItem.swift */,
+				864ABC82160149F98874FA90 /* SensorReader.swift */,
+				5C57E2C22FBA4D65BE5830AB /* SensorView.swift */,
 				0F7935360362A87B2031F5AD /* StorageMonitor.swift */,
 				30917907A2C75071B42805C2 /* StorageWidgetApp.swift */,
 				0347C388DA09F530CA4E13AB /* WallpaperPalette.swift */,
@@ -190,6 +197,7 @@
 				1E14231664B79109A6516F08 /* Drive.swift in Sources */,
 				443E418566B10BEC6A86DD45 /* DriveScanner.swift in Sources */,
 				5102AD8A6EA14FDA8D36B561 /* LoginItem.swift in Sources */,
+				79A6A1C317124271832703AB /* SensorReader.swift in Sources */,
 				1E12D533AF38567766537A63 /* StorageWidgetTests.swift in Sources */,
 				03BC4BA206D09616873377CA /* WallpaperPalette.swift in Sources */,
 			);
@@ -206,6 +214,8 @@
 				DB1891C06D7E71EFF5F98CC7 /* Drive.swift in Sources */,
 				4DF925FF1898660E99F85EE0 /* DriveScanner.swift in Sources */,
 				5D64BEE6B7C74BE3A84F3352 /* LoginItem.swift in Sources */,
+				C3910BE514E44F6383857670 /* SensorReader.swift in Sources */,
+				421F86298A06494F9DFB2C32 /* SensorView.swift in Sources */,
 				CF124FB418E15A1D8A7065D3 /* StorageMonitor.swift in Sources */,
 				1AFD02ABA0B14C17724B8905 /* StorageWidgetApp.swift in Sources */,
 				DF16D3064880189ABF9C73EA /* WallpaperPalette.swift in Sources */,
@@ -306,7 +316,7 @@
 				CODE_SIGN_INJECT_BASE_ENTITLEMENTS = NO;
 				CODE_SIGN_STYLE = Manual;
 				COPY_PHASE_STRIP = NO;
-				CURRENT_PROJECT_VERSION = 7;
+				CURRENT_PROJECT_VERSION = 8;
 				DEBUG_INFORMATION_FORMAT = dwarf;
 				ENABLE_STRICT_OBJC_MSGSEND = YES;
 				ENABLE_TESTABILITY = YES;
@@ -325,7 +335,7 @@
 				GCC_WARN_UNUSED_FUNCTION = YES;
 				GCC_WARN_UNUSED_VARIABLE = YES;
 				MACOSX_DEPLOYMENT_TARGET = 14.0;
-				MARKETING_VERSION = 1.5;
+				MARKETING_VERSION = 1.6;
 				MTL_ENABLE_DEBUG_INFO = INCLUDE_SOURCE;
 				MTL_FAST_MATH = YES;
 				ONLY_ACTIVE_ARCH = YES;
@@ -395,7 +405,7 @@
 				CODE_SIGN_INJECT_BASE_ENTITLEMENTS = NO;
 				CODE_SIGN_STYLE = Manual;
 				COPY_PHASE_STRIP = NO;
-				CURRENT_PROJECT_VERSION = 7;
+				CURRENT_PROJECT_VERSION = 8;
 				DEBUG_INFORMATION_FORMAT = "dwarf-with-dsym";
 				ENABLE_NS_ASSERTIONS = NO;
 				ENABLE_STRICT_OBJC_MSGSEND = YES;
@@ -408,7 +418,7 @@
 				GCC_WARN_UNUSED_FUNCTION = YES;
 				GCC_WARN_UNUSED_VARIABLE = YES;
 				MACOSX_DEPLOYMENT_TARGET = 14.0;
-				MARKETING_VERSION = 1.5;
+				MARKETING_VERSION = 1.6;
 				MTL_ENABLE_DEBUG_INFO = NO;
 				MTL_FAST_MATH = YES;
 				PRODUCT_NAME = "$(TARGET_NAME)";

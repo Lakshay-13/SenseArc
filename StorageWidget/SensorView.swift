@@ -1,0 +1,208 @@
+import SwiftUI
+
+@MainActor
+final class SensorMonitor: ObservableObject {
+    @Published private(set) var reading = SensorReading()
+    private var polling: Task<Void, Never>?
+
+    func setActive(_ active: Bool) {
+        if !active {
+            polling?.cancel()
+            polling = nil
+            if reading != SensorReading() { reading = SensorReading() }
+            return
+        }
+        guard polling == nil else { return }
+        polling = Task(priority: .utility) { [weak self] in
+            let reader = SensorReader()
+            while !Task.isCancelled {
+                let sample = await reader.sample()
+                guard !Task.isCancelled, let self else { return }
+                if reading != sample { reading = sample }
+                try? await Task.sleep(for: .seconds(3), tolerance: .milliseconds(250))
+            }
+        }
+    }
+}
+
+struct SensorView: View {
+    @ObservedObject var monitor: SensorMonitor
+    let accent: Color
+    let compact: Bool
+    var isStrip = false
+
+    var body: some View {
+        Group {
+            if isStrip {
+                VStack(spacing: 10) {
+                    Divider()
+                    HStack(spacing: 12) {
+                        fans.frame(width: 132)
+                        Divider()
+                        Grid(horizontalSpacing: 12, verticalSpacing: 8) {
+                            GridRow { temperature(.cpu); temperature(.gpu) }
+                            GridRow { temperature(.battery); temperature(.pmic) }
+                        }
+                    }
+                }
+            } else {
+                VStack(spacing: compact ? 6 : 11) {
+                    fans
+                    Divider()
+                    VStack(spacing: compact ? 4 : 9) {
+                        ForEach(ThermalSource.allCases, id: \.self) { temperature($0) }
+                    }
+                }
+                .padding(.leading, 6)
+                .frame(maxHeight: .infinity)
+                .overlay(alignment: .leading) {
+                    Divider().offset(x: -WidgetGrid.spacing / 2)
+                }
+            }
+        }
+        .accessibilityElement(children: .contain)
+        .accessibilityIdentifier("hardware-sensors")
+    }
+
+    private var fans: some View {
+        HStack(spacing: 8) {
+            if monitor.reading.fans.isEmpty {
+                Label("No fan data", systemImage: "fanblades")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+            } else {
+                ForEach(Array(monitor.reading.fans.enumerated()), id: \.offset) { index, rpm in
+                    let label = "Fan \(index + 1)"
+                    let number = rpm.map { String($0) } ?? "—"
+                    VStack(spacing: 3) {
+                        HStack(spacing: 5) {
+                            FanRotor(rpm: rpm, accent: accent)
+                                .frame(width: compact ? 16 : 19, height: compact ? 16 : 19)
+                            Text(label)
+                                .font(.system(size: 10, weight: .medium))
+                                .foregroundStyle(.secondary)
+                        }
+                        HStack(alignment: .firstTextBaseline, spacing: 3) {
+                            Text(number).font(.system(size: 13, weight: .semibold)).monospacedDigit()
+                            Text("RPM").font(.system(size: 9, weight: .medium)).foregroundStyle(.secondary)
+                        }
+                    }
+                    .frame(maxWidth: .infinity)
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.85)
+                    .accessibilityElement(children: .ignore)
+                    .accessibilityLabel(rpm == nil ? "\(label), unavailable" : "\(label), \(number) RPM")
+                    .accessibilityIdentifier("fan-\(index)")
+                }
+            }
+        }
+    }
+
+    private func temperature(_ source: ThermalSource) -> some View {
+        let value = monitor.reading.temperatures[source]
+        let degrees = value.map { "\(Int($0.rounded()))°C" } ?? "—"
+        let title = Text(source.rawValue).foregroundStyle(.secondary)
+        let number = Text(degrees).fontWeight(.semibold).monospacedDigit()
+        let bar = TemperatureBar(fraction: value.map(source.fraction))
+        return Group {
+            if isStrip {
+                VStack(spacing: 4) {
+                    HStack(spacing: 2) { title; Spacer(minLength: 0); number }
+                    bar
+                }
+            } else {
+                HStack(spacing: 6) {
+                    title.frame(width: 41, alignment: .leading)
+                    bar
+                    number.frame(width: 36, alignment: .trailing)
+                }
+            }
+        }
+        .font(.system(size: isStrip ? 10 : 11, weight: .medium))
+        .lineLimit(1)
+        .minimumScaleFactor(0.85)
+        .help(source.detail)
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel("\(source.rawValue), \(value == nil ? "unavailable" : degrees)")
+        .accessibilityIdentifier("temperature-\(source.rawValue)")
+    }
+}
+
+private struct TemperatureBar: View {
+    let fraction: Double?
+
+    var body: some View {
+        GeometryReader { proxy in
+            Capsule().fill(.primary.opacity(0.12))
+                .overlay(alignment: .leading) {
+                    if let fraction {
+                        let hue = max(0, 0.54 - 0.6 * fraction)
+                        Capsule().fill(Color(hue: hue, saturation: 0.76, brightness: 0.91))
+                            .frame(width: max(3, proxy.size.width * fraction))
+                    }
+                }
+        }
+        .frame(height: 5)
+        .animation(.easeInOut(duration: 0.4), value: fraction)
+    }
+}
+
+// Let Core Animation rotate the blades without redrawing the widget every frame.
+private struct FanRotor: NSViewRepresentable {
+    let rpm: Int?
+    let accent: Color
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    func makeNSView(context: Context) -> RotorView { RotorView() }
+
+    func updateNSView(_ view: RotorView, context: Context) {
+        view.update(color: NSColor(accent), speed: reduceMotion ? 0 : SensorReading.animationSpeed(rpm: rpm))
+    }
+
+    final class RotorView: NSView {
+        private let rotor = CALayer()
+
+        override init(frame: NSRect) {
+            super.init(frame: frame)
+            wantsLayer = true
+            let icon = NSImage(systemSymbolName: "fanblades.fill", accessibilityDescription: nil)?
+                .withSymbolConfiguration(.init(pointSize: 36, weight: .regular))
+            let mask = CALayer()
+            mask.contents = icon?.cgImage(forProposedRect: nil, context: nil, hints: nil)
+            mask.contentsGravity = .resizeAspect
+            rotor.mask = mask
+            rotor.speed = 0
+            layer?.addSublayer(rotor)
+            let spin = CABasicAnimation(keyPath: "transform.rotation.z")
+            spin.fromValue = 0
+            spin.toValue = Double.pi * 2
+            spin.duration = 1
+            spin.repeatCount = .infinity
+            spin.timingFunction = CAMediaTimingFunction(name: .linear)
+            rotor.add(spin, forKey: "spin")
+        }
+
+        required init?(coder: NSCoder) { nil }
+
+        override func layout() {
+            super.layout()
+            CATransaction.begin()
+            CATransaction.setDisableActions(true)
+            rotor.bounds = bounds
+            rotor.position = CGPoint(x: bounds.midX, y: bounds.midY)
+            rotor.mask?.frame = bounds
+            CATransaction.commit()
+        }
+
+        func update(color: NSColor, speed: Double) {
+            rotor.backgroundColor = color.cgColor
+            guard rotor.speed != Float(speed) else { return }
+            // Retain the blade angle when the RPM changes, including a full stop.
+            let now = CACurrentMediaTime()
+            let phase = rotor.convertTime(now, from: nil)
+            rotor.beginTime = now
+            rotor.timeOffset = phase
+            rotor.speed = Float(speed)
+        }
+    }
+}
