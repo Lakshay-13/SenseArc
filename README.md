@@ -8,12 +8,14 @@
   <strong>Drive space, fan speeds and temperatures on your Mac desktop.</strong><br>
   <a href="https://github.com/Lakshay-13/SenseArc/releases/latest/download/SenseArc.dmg">Download for macOS</a>
   · <a href="#install">Install</a>
+  · <a href="#sensor-readings">Sensor readings</a>
   · <a href="#fan-control">Fan control</a>
   · <a href="#build-from-source">Build from source</a>
 </p>
 
 <p align="center">
-  <img src="docs/sensearc-desktop.png" width="490" alt="SenseArc showing used and free space on Macintosh HD beside two live fan speeds and five temperature gauges">
+  <img src="docs/sensearc-desktop.png" width="560" alt="SenseArc showing Macintosh HD usage, two fan speeds and five temperatures. An amber dot sits ahead of the green fill inside the CPU bar."><br>
+  <em>The CPU averages 59°C here. The amber dot marks the hottest sensor at 79°C, a 20°C gap.</em>
 </p>
 
 Before you start a backup, see which drive has room. When the fans spin up, glance at the temperatures beside them. SenseArc lives behind your windows and resizes as drives connect or disconnect.
@@ -48,11 +50,19 @@ With one drive, the sensors sit beside the gauge. With more drives, they move be
 
 ## Sensor readings
 
-Turn on **Fans and temperatures** in Appearance. Each fan shows its measured RPM. The blades animate at 1/50 of that speed and respect Reduce Motion. A dash means the Mac didn’t provide a usable reading.
+Turn on **Appearance → Fans and temperatures** to see fan speeds in RPM and temperatures for the CPU, GPU, power management IC (PMIC), battery and internal SSD. A dash means the Mac didn’t provide a usable reading.
 
-The **CPU** number and filled bar show the average across active CPU sensors. A tiny sparkling dot inside the bar marks the hottest sensor in that same reading. The gap from the end of the fill to the dot shows how far the hottest reading is above average. The dot changes from green through amber to red. Hover over the row to see both temperatures. With fewer than two valid probes, SenseArc shows the CPU die reading alone.
+Fan blades animate at 1/50 of the measured speed. With **Reduce Motion** on, the blades and sparkle stay still while the readings continue to update.
 
 The widget reads sensors locally every three seconds while visible. Storage refreshes on drive events and every 20 seconds. Opening fan settings or running a fan session uses separate readings. SenseArc doesn’t upload readings or wallpaper images.
+
+### Reading the CPU bar
+
+- The **number and fill** show the average across active CPU sensors at the latest refresh.
+- The **sparkling dot** marks the hottest CPU sensor at that moment. Its color shifts from green through amber to red as the temperature rises.
+- The **gap** between the fill and the dot shows how far the hottest reading is above average. Hover over the CPU row to see both values in degrees.
+
+If fewer than two CPU sensors report valid readings, SenseArc shows the CPU die temperature alone and hides the dot. The [fan curve](#shape-the-fan-curve) uses the warmer of the CPU die and GPU readings, so its temperature can differ from the widget’s CPU average.
 
 <details>
 <summary>What the five temperature bars measure</summary>
@@ -100,7 +110,7 @@ Closing settings or hiding the widget keeps a session running. Quitting, sleep, 
 
 Select **Curve** and drag a point left or right to change its temperature, or up or down to set its speed. The controls below the graph adjust the selected point by 1°C or 50 RPM. Use **+** and **−** to add or remove points. **Reset curve** restores the six defaults.
 
-The graph supports two to eight points from 40°C to 90°C. The orange marker follows the warmer processor. Both fans follow the same curve. SenseArc interpolates between points and holds the nearest endpoint outside the curve. Speed can stay level or increase as temperature rises. Your curve saves automatically.
+The graph supports two to eight points from 40°C to 90°C. The orange marker follows the warmer of the CPU die and GPU readings. Both fans follow the same curve. SenseArc interpolates between points and holds the nearest endpoint outside the curve. Speed can stay level or increase as temperature rises. Your curve saves automatically.
 
 <details>
 <summary>Safeguards, automatic recovery and helper removal</summary>
