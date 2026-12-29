@@ -5,13 +5,15 @@ import UniformTypeIdentifiers
 
 @main
 @MainActor
-final class StorageWidgetApp: NSObject, NSApplicationDelegate, NSWindowDelegate, NSOpenSavePanelDelegate {
+final class StorageWidgetApp: NSObject, NSApplicationDelegate, NSWindowDelegate, NSOpenSavePanelDelegate, NSMenuDelegate {
     private let storage = StorageMonitor()
     private let appearance = AppearanceStore()
+    private let loginItem = LoginItem()
     private var desktop: NSPanel!
     private var appearanceWindow: NSPanel?
     private var statusItem: NSStatusItem?
     private var visibilityItem: NSMenuItem?
+    private var loginMenuItem: NSMenuItem?
     private var layoutObservation: AnyCancellable?
     private var notifications: [(NotificationCenter, NSObjectProtocol)] = []
     private var timers: [Timer] = []
@@ -47,6 +49,11 @@ final class StorageWidgetApp: NSObject, NSApplicationDelegate, NSWindowDelegate,
         repeatEvery(5) { $0.refreshAppearance() }
         refreshAppearance()
         storage.start()
+        do {
+            try loginItem.configureIfNeeded()
+        } catch {
+            NSLog("Could not register DiskArc for login: %@", error.localizedDescription)
+        }
     }
 
     func applicationWillTerminate(_ notification: Notification) {
@@ -130,14 +137,39 @@ final class StorageWidgetApp: NSObject, NSApplicationDelegate, NSWindowDelegate,
         item.button?.toolTip = "DiskArc"
 
         let menu = NSMenu()
+        menu.delegate = self
         let visibility = menu.addItem(withTitle: "Hide Desktop Widget", action: #selector(toggleVisibility), keyEquivalent: "")
         visibility.target = self
         visibilityItem = visibility
         menu.addItem(withTitle: "Appearance…", action: #selector(showAppearance), keyEquivalent: ",").target = self
+        if loginItem.isInstalled {
+            loginMenuItem = menu.addItem(withTitle: "Open at Login", action: #selector(toggleLoginItem), keyEquivalent: "")
+            loginMenuItem?.target = self
+        }
         menu.addItem(.separator())
         menu.addItem(withTitle: "Quit DiskArc", action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q")
         item.menu = menu
         statusItem = item
+    }
+
+    func menuWillOpen(_ menu: NSMenu) {
+        guard let loginMenuItem else { return }
+        let status = loginItem.status
+        loginMenuItem.state = status == .enabled ? .on : .off
+        loginMenuItem.title = status == .enabled || status == .notRegistered
+            ? "Open at Login" : "Manage Login Items in System Settings…"
+    }
+
+    @objc private func toggleLoginItem() {
+        do {
+            try loginItem.toggle()
+        } catch {
+            let alert = NSAlert(error: error)
+            alert.messageText = "DiskArc couldn’t change Open at Login."
+            alert.informativeText = error.localizedDescription
+            NSApp.activate()
+            alert.runModal()
+        }
     }
 
     @objc private func toggleVisibility() {

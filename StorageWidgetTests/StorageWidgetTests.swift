@@ -1,4 +1,5 @@
 import AppKit
+import ServiceManagement
 import XCTest
 
 final class StorageWidgetTests: XCTestCase {
@@ -183,5 +184,90 @@ final class StorageWidgetTests: XCTestCase {
         let reopened = AppearanceStore(defaults: defaults)
         XCTAssertEqual(reopened.source, .custom)
         XCTAssertEqual(reopened.accent, color)
+    }
+}
+
+final class LoginItemTests: XCTestCase {
+    private final class Service: LoginItemService {
+        var status = SMAppService.Status.notRegistered
+        var registrations = 0
+        var failRegistration = false
+
+        func register() throws {
+            registrations += 1
+            if failRegistration { throw CocoaError(.fileWriteNoPermission) }
+            status = .enabled
+        }
+
+        func unregister() throws {
+            status = .notRegistered
+        }
+    }
+
+    private let service = Service()
+    private let suite = "LoginItemTests.\(UUID())"
+    private var defaults: UserDefaults!
+
+    override func setUpWithError() throws {
+        defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+    }
+
+    override func tearDown() {
+        defaults?.removePersistentDomain(forName: suite)
+    }
+
+    private var installed: LoginItem {
+        LoginItem(service: service, defaults: defaults, appURL: URL(fileURLWithPath: "/Applications/DiskArc.app"))
+    }
+
+    func testOnlyInstalledCopyRegistersAndMenuOptOutPersists() throws {
+        let build = LoginItem(service: service, defaults: defaults, appURL: URL(fileURLWithPath: "/tmp/Build/DiskArc.app"))
+        try build.configureIfNeeded()
+        XCTAssertEqual(service.registrations, 0)
+
+        try installed.configureIfNeeded()
+        XCTAssertEqual(installed.status, .enabled)
+        try installed.toggle()
+        try installed.configureIfNeeded()
+        XCTAssertEqual(installed.status, .notRegistered)
+        XCTAssertEqual(service.registrations, 1)
+        try installed.toggle()
+        XCTAssertEqual(installed.status, .enabled)
+    }
+
+    func testFirstLaunchWithNoLoginItemRecord() throws {
+        service.status = .notFound
+        try installed.configureIfNeeded()
+        XCTAssertEqual(service.status, .enabled)
+
+        service.status = .notFound
+        try installed.configureIfNeeded()
+        XCTAssertEqual(service.registrations, 1)
+        try installed.toggle()
+        XCTAssertEqual(service.status, .enabled)
+    }
+
+    func testExistingLoginItemAndRemovalInSystemSettingsAreRespected() throws {
+        service.status = .enabled
+        try installed.configureIfNeeded()
+        service.status = .notRegistered
+        try installed.configureIfNeeded()
+        XCTAssertEqual(service.registrations, 0)
+    }
+
+    func testDoesNotOverrideApprovalRequirement() throws {
+        service.status = .requiresApproval
+        try installed.configureIfNeeded()
+        XCTAssertEqual(installed.status, .requiresApproval)
+        XCTAssertEqual(service.registrations, 0)
+    }
+
+    func testFailedRegistrationCanRetryOnNextLaunch() throws {
+        service.failRegistration = true
+        XCTAssertThrowsError(try installed.configureIfNeeded())
+        service.failRegistration = false
+        try installed.configureIfNeeded()
+        XCTAssertEqual(installed.status, .enabled)
+        XCTAssertEqual(service.registrations, 2)
     }
 }

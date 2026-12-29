@@ -17,6 +17,14 @@ DiskArc is a native macOS desktop widget that shows how much space is used and f
 2. Click the sliders in the widget or choose **Appearance** from the DiskArc menu bar icon to change the layout, readings, or colors.
 3. Use **Hide Desktop Widget** in the menu bar to hide the panel, **Show Desktop Widget** to bring it back, or **Quit DiskArc** to close the app.
 
+### Open at login
+
+Open DiskArc once from `/Applications` or `~/Applications`. It registers with macOS to start when you sign in, including after a restart. A checkmark beside **Open at Login** in the DiskArc menu means it’s enabled. Click it to turn automatic startup off or back on. DiskArc also respects changes you make in System Settings.
+
+If macOS needs your approval, choose **Manage Login Items in System Settings** from the DiskArc menu. If you previously hid the panel, choose **Show Desktop Widget** to make it visible again.
+
+### Storage and appearance
+
 DiskArc reads storage metadata locally. It refreshes on drive and volume events and every 20 seconds. Connected physical drives with unavailable capacity still appear. When a wallpaper lives in a protected folder, **Choose Wallpaper File** lets you select the image for color sampling.
 
 DiskArc remembers selections for drives with a unique partition or volume UUID. Drives identified by their current connection can be excluded for that connection while DiskArc is running.
@@ -35,7 +43,7 @@ xcodebuild -project StorageWidget.xcodeproj -scheme StorageWidget \
 open '.build/Build/Products/Release/DiskArc.app'
 ```
 
-To keep it in Applications, move `DiskArc.app` from `.build/Build/Products/Release/` to `/Applications` in Finder.
+To enable **Open at Login**, quit the build, move `DiskArc.app` from `.build/Build/Products/Release/` to `/Applications` in Finder, and open it there. Running directly from the build folder leaves your login items alone.
 
 ## Tests
 
@@ -44,7 +52,7 @@ xcodebuild -project StorageWidget.xcodeproj -scheme StorageWidget \
   -derivedDataPath .build test
 ```
 
-The tests check drive discovery, grid sizing, combined capacity, saved display and drive selections, and color modes. The wallpaper test uses the current desktop image when available.
+The tests check login item registration, drive discovery, grid sizing, combined capacity, saved display and drive selections, and color modes. Login tests use a simulated service. The wallpaper test uses the current desktop image when available.
 
 ## License
 
