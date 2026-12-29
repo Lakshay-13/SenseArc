@@ -13,9 +13,11 @@ DiskArc is a native macOS desktop widget that shows how much space is used and f
 
 ## Use DiskArc
 
-1. Open **DiskArc.app**. Its desktop panel sits behind regular windows. Drag the header to position it.
+1. Open **DiskArc.app**. Its desktop panel sits behind regular windows. Drag the title or a drive gauge to place it on either display. DiskArc remembers the distance to the nearest edges as the widget resizes.
 2. Click the sliders in the widget or choose **Appearance** from the DiskArc menu bar icon to change the layout, readings, or colors.
 3. Use **Hide Desktop Widget** in the menu bar to hide the panel, **Show Desktop Widget** to bring it back, or **Quit DiskArc** to close the app.
+
+Choose **Move to Top Right** from the DiskArc menu to return the widget to the primary display with room for a column of drive icons on its right. If you drag the widget to a secondary display, it returns there when you reconnect that display.
 
 ### Open at login
 
@@ -52,7 +54,7 @@ xcodebuild -project StorageWidget.xcodeproj -scheme StorageWidget \
   -derivedDataPath .build test
 ```
 
-The tests check login item registration, drive discovery, grid sizing, combined capacity, saved display and drive selections, and color modes. Login tests use a simulated service. The wallpaper test uses the current desktop image when available.
+The tests check login item registration, drive discovery, dragging, placement across displays, grid sizing, combined capacity, saved display and drive selections, and color modes. Login tests use a simulated service. The wallpaper test uses the current desktop image when available.
 
 ## License
 

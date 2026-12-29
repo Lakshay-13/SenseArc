@@ -46,6 +46,84 @@ final class StorageWidgetTests: XCTestCase {
         XCTAssertEqual(grid.height, 178)
     }
 
+    func testTopRightPlacementReservesDriveIconsAcrossDisplaysAndDriveCounts() {
+        let placement = WidgetPlacement()
+        let screens = [
+            CGRect(x: 0, y: 100, width: 2560, height: 1310),
+            CGRect(x: 0, y: 0, width: 1728, height: 1085),
+            CGRect(x: -1728, y: 0, width: 1728, height: 1085)
+        ]
+        for screen in screens {
+            for count in [0, 1, 2, 3, 4, 6, 1] {
+                let display = WidgetDisplay(gaugeStyle: .arc, showsCombinedStorage: true)
+                let layout = WidgetGrid(driveCount: count, display: display)
+                let frame = placement.frame(for: layout, in: screen)
+                XCTAssertEqual(frame.maxX, screen.maxX - 120)
+                XCTAssertEqual(frame.maxY, screen.maxY - 12)
+                XCTAssertEqual(frame.width, layout.width)
+                XCTAssertEqual(frame.height, layout.height)
+            }
+        }
+    }
+
+    func testDraggedPositionPersistsAndClampingDoesNotReplaceIt() throws {
+        let suite = "StorageWidgetTests.\(UUID())"
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+
+        let screen = CGRect(x: -1600, y: 40, width: 1600, height: 900)
+        let original = CGRect(x: -1540, y: 70, width: 184, height: 178)
+        let dragged = WidgetPlacement(frame: original, in: screen, secondaryDisplay: "secondary")
+        dragged.save(to: defaults)
+        let restored = try XCTUnwrap(WidgetPlacement.load(from: defaults))
+        XCTAssertEqual(restored, dragged)
+        let small = CGRect(x: 0, y: 0, width: 300, height: 200)
+        XCTAssertEqual(restored.frame(for: WidgetGrid(driveCount: 6), in: small), small)
+        XCTAssertEqual(restored.frame(for: WidgetGrid(driveCount: 1), in: screen), original)
+        XCTAssertEqual(restored.frame(for: WidgetGrid(driveCount: 6), in: screen).origin, original.origin)
+
+        let right = CGRect(x: -245, y: 732, width: 184, height: 178)
+        let moved = WidgetPlacement(frame: right, in: screen)
+        let expanded = moved.frame(for: WidgetGrid(driveCount: 6), in: screen)
+        XCTAssertEqual(expanded.maxX, right.maxX)
+        XCTAssertEqual(expanded.maxY, right.maxY)
+    }
+
+    @MainActor
+    func testDesktopPanelDragsFromTitleAndGaugeOnlySaveOnRelease() throws {
+        _ = NSApplication.shared
+        let panel = DesktopPanel(contentRect: NSRect(x: 200, y: 250, width: 184, height: 224),
+                                 styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: false)
+        panel.isMovable = false
+        panel.isReleasedWhenClosed = false
+        defer { panel.close() }
+        var saves = 0
+        panel.onDragEnd = { saves += 1 }
+        func send(_ type: NSEvent.EventType, at point: NSPoint) throws {
+            let event = try XCTUnwrap(NSEvent.mouseEvent(with: type, location: point, modifierFlags: [],
+                                                       timestamp: 0, windowNumber: panel.windowNumber, context: nil,
+                                                       eventNumber: 1, clickCount: 1, pressure: 1))
+            panel.sendEvent(event)
+        }
+        let origin = panel.frame.origin
+        for point in [NSPoint(x: 55, y: 197), NSPoint(x: 92, y: 90)] {
+            let before = saves
+            try send(.leftMouseDown, at: point)
+            try send(.leftMouseDragged, at: NSPoint(x: point.x + 42, y: point.y + 12))
+            XCTAssertTrue(panel.isDraggingWidget)
+            XCTAssertEqual(saves, before)
+            try send(.leftMouseUp, at: point)
+            XCTAssertFalse(panel.isDraggingWidget)
+            XCTAssertEqual(saves, before + 1)
+        }
+        XCTAssertEqual(panel.frame.origin, NSPoint(x: origin.x + 84, y: origin.y + 24))
+        let click = NSPoint(x: 40, y: 60)
+        try send(.leftMouseDown, at: click)
+        try send(.leftMouseUp, at: click)
+        panel.setFrameOrigin(origin)
+        XCTAssertEqual(saves, 2)
+    }
+
     func testCircularStylesAndSummaryKeepThreeDrivesInOneRow() {
         let bar = WidgetGrid(driveCount: 3)
         let ring = WidgetGrid(driveCount: 3, display: WidgetDisplay(gaugeStyle: .ring))

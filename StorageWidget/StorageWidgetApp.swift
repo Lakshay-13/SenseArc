@@ -5,11 +5,11 @@ import UniformTypeIdentifiers
 
 @main
 @MainActor
-final class StorageWidgetApp: NSObject, NSApplicationDelegate, NSWindowDelegate, NSOpenSavePanelDelegate, NSMenuDelegate {
+final class StorageWidgetApp: NSObject, NSApplicationDelegate, NSOpenSavePanelDelegate, NSMenuDelegate {
     private let storage = StorageMonitor()
     private let appearance = AppearanceStore()
     private let loginItem = LoginItem()
-    private var desktop: NSPanel!
+    private var desktop: DesktopPanel!
     private var appearanceWindow: NSPanel?
     private var statusItem: NSStatusItem?
     private var visibilityItem: NSMenuItem?
@@ -17,9 +17,7 @@ final class StorageWidgetApp: NSObject, NSApplicationDelegate, NSWindowDelegate,
     private var layoutObservation: AnyCancellable?
     private var notifications: [(NotificationCenter, NSObjectProtocol)] = []
     private var timers: [Timer] = []
-    private var updatingFrame = false
-
-    private var anchor = UserDefaults.standard.string(forKey: "widgetTopLeft").map(NSPointFromString)
+    private var placement = WidgetPlacement.load()
 
     static func main() {
         let app = NSApplication.shared
@@ -67,29 +65,26 @@ final class StorageWidgetApp: NSObject, NSApplicationDelegate, NSWindowDelegate,
         return true
     }
 
-    func windowDidMove(_ notification: Notification) {
-        guard !updatingFrame, let window = notification.object as? NSWindow, window === desktop else { return }
-        let topLeft = NSPoint(x: window.frame.minX, y: window.frame.maxY)
-        anchor = topLeft
-        UserDefaults.standard.set(NSStringFromPoint(topLeft), forKey: "widgetTopLeft")
-        refreshAppearance()
-    }
-
     private func configureDesktop() {
         let grid = widgetLayout
-        let panel = NSPanel(contentRect: NSRect(x: 0, y: 0, width: grid.width, height: grid.height),
-                            styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: false)
+        let panel = DesktopPanel(contentRect: NSRect(x: 0, y: 0, width: grid.width, height: grid.height),
+                                 styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: false)
         panel.identifier = NSUserInterfaceItemIdentifier("storage-desktop-widget")
         panel.title = "DiskArc"
         panel.isOpaque = false
         panel.backgroundColor = .clear
         panel.hasShadow = true
         panel.hidesOnDeactivate = false
-        panel.isMovableByWindowBackground = true
+        // DesktopPanel handles dragging. System moves must never overwrite the saved placement.
+        panel.isMovable = false
         panel.isReleasedWhenClosed = false
         panel.collectionBehavior = [.canJoinAllSpaces, .stationary, .ignoresCycle]
         panel.level = NSWindow.Level(rawValue: Int(CGWindowLevelForKey(.desktopIconWindow)) + 1)
-        panel.delegate = self
+        panel.onDragEnd = { [weak self] in
+            guard let self, let screen = desktop.screen ?? NSScreen.screens.first else { return }
+            setPlacement(WidgetPlacement(frame: desktop.frame, in: screen.visibleFrame,
+                                         secondaryDisplay: screen.secondaryDisplayID))
+        }
 
         let hosting = DesktopHostingView(rootView: WidgetView(storage: storage, appearance: appearance) { [weak self] in
             self?.showAppearance()
@@ -98,7 +93,13 @@ final class StorageWidgetApp: NSObject, NSApplicationDelegate, NSWindowDelegate,
         panel.contentView = hosting
         desktop = panel
         layoutObservation = storage.$reading.combineLatest(appearance.$display).sink { [weak self] reading, display in
-            self?.fitWidget(to: WidgetGrid(driveCount: reading.drives.count, display: display))
+            guard let self else { return }
+            let layout = WidgetGrid(driveCount: reading.drives.count, display: display)
+            if placement == nil, reading.status == .ready {
+                placement = initialPlacement(for: layout)
+                placement?.save()
+            }
+            fitWidget(to: layout)
         }
     }
 
@@ -106,29 +107,34 @@ final class StorageWidgetApp: NSObject, NSApplicationDelegate, NSWindowDelegate,
         WidgetGrid(driveCount: storage.reading.drives.count, display: appearance.display)
     }
 
+    private func initialPlacement(for layout: WidgetGrid) -> WidgetPlacement {
+        // Convert older absolute positions only once the widget has its real size.
+        guard let saved = UserDefaults.standard.string(forKey: "widgetTopLeft") else { return WidgetPlacement() }
+        let point = NSPointFromString(saved)
+        let rect = NSRect(x: point.x, y: point.y - layout.height, width: layout.width, height: layout.height)
+        let center = NSPoint(x: rect.midX, y: rect.midY)
+        guard let screen = NSScreen.screens.first(where: { $0.frame.contains(center) }) else { return WidgetPlacement() }
+        return WidgetPlacement(frame: rect, in: screen.visibleFrame, secondaryDisplay: screen.secondaryDisplayID)
+    }
+
+    private func setPlacement(_ newPlacement: WidgetPlacement) {
+        placement = newPlacement
+        newPlacement.save()
+        fitWidget(to: widgetLayout)
+        refreshAppearance()
+    }
+
     private func fitWidget(to layout: WidgetGrid) {
-        guard let screen = screenForWidget else { return }
-        let visible = screen.visibleFrame.insetBy(dx: 12, dy: 12)
-        let width = min(layout.width, visible.width)
-        let height = min(layout.height, visible.height)
-        let preferred = anchor ?? NSPoint(x: visible.minX + 6, y: visible.maxY - 6)
-        let frame = NSRect(
-            x: min(max(preferred.x, visible.minX), visible.maxX - width),
-            y: min(max(preferred.y - height, visible.minY), visible.maxY - height),
-            width: width, height: height
-        )
-        guard frame != desktop.frame else { return }
-        updatingFrame = true
-        desktop.setFrame(frame, display: true)
-        updatingFrame = false
+        guard !desktop.isDraggingWidget, let screen = screenForWidget else { return }
+        let frame = (placement ?? WidgetPlacement()).frame(for: layout, in: screen.visibleFrame)
+        if frame != desktop.frame { desktop.setFrame(frame, display: true) }
     }
 
     private var screenForWidget: NSScreen? {
-        if let anchor,
-           let screen = NSScreen.screens.first(where: { $0.frame.contains(NSPoint(x: anchor.x + 1, y: anchor.y - 1)) }) {
-            return screen
+        if let id = placement?.secondaryDisplay {
+            return NSScreen.screens.first { $0.secondaryDisplayID == id } ?? NSScreen.screens.first
         }
-        return desktop?.screen ?? NSScreen.main
+        return NSScreen.screens.first
     }
 
     private func configureMenu() {
@@ -141,6 +147,7 @@ final class StorageWidgetApp: NSObject, NSApplicationDelegate, NSWindowDelegate,
         let visibility = menu.addItem(withTitle: "Hide Desktop Widget", action: #selector(toggleVisibility), keyEquivalent: "")
         visibility.target = self
         visibilityItem = visibility
+        menu.addItem(withTitle: "Move to Top Right", action: #selector(moveToTopRight), keyEquivalent: "").target = self
         menu.addItem(withTitle: "Appearance…", action: #selector(showAppearance), keyEquivalent: ",").target = self
         if loginItem.isInstalled {
             loginMenuItem = menu.addItem(withTitle: "Open at Login", action: #selector(toggleLoginItem), keyEquivalent: "")
@@ -174,6 +181,11 @@ final class StorageWidgetApp: NSObject, NSApplicationDelegate, NSWindowDelegate,
 
     @objc private func toggleVisibility() {
         setWidgetVisible(!desktop.isVisible)
+    }
+
+    @objc private func moveToTopRight() {
+        setPlacement(WidgetPlacement())
+        setWidgetVisible(true)
     }
 
     private func setWidgetVisible(_ visible: Bool) {

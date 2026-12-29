@@ -107,6 +107,7 @@ struct WidgetGrid {
     static let spacing: CGFloat = 10
     static let padding: CGFloat = 14
     static let headerHeight: CGFloat = 26
+    static let settingsWidth: CGFloat = 27
     static let summaryHeight: CGFloat = 72
 
     let columns: Int

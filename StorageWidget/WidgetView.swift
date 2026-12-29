@@ -62,7 +62,7 @@ struct WidgetView: View {
             Button(action: showAppearance) {
                 Image(systemName: "slider.horizontal.3")
                     .font(.system(size: 13, weight: .medium))
-                    .frame(width: 27, height: 26)
+                    .frame(width: WidgetGrid.settingsWidth, height: WidgetGrid.headerHeight)
                     .background(.primary.opacity(0.07), in: RoundedRectangle(cornerRadius: 8))
             }
             .buttonStyle(.plain)
