@@ -89,23 +89,20 @@ struct FanSample: Sendable {
 struct FanSnapshot: Sendable {
     let fans: [FanSample]
     let temperatures: [ThermalSource: Double]
-    let nominal: Bool
 
     var hottestProcessor: Double { max(temperatures[.cpu] ?? 0, temperatures[.gpu] ?? 0) }
 
-    // Conservative release thresholds for this feature, not component ratings.
     func validate() throws {
         guard fans.count == 2, fans.allSatisfy(\.valid) else { throw FanStop.unsupported }
-        guard nominal else { throw FanStop.thermal }
-        for (source, cutoff) in [(ThermalSource.cpu, 95.0), (.gpu, 88), (.pmic, 90), (.battery, 43), (.ssd, 70)] {
-            guard let value = SensorReading.temperature(temperatures[source]) else { throw FanStop.missing }
-            guard value < cutoff else { throw FanStop.thermal }
+        // Temperatures drive the curve. Only missing or invalid readings block control.
+        for source in ThermalSource.allCases {
+            guard SensorReading.temperature(temperatures[source]) != nil else { throw FanStop.missing }
         }
     }
 }
 
 enum FanStop: String, Error, Sendable {
-    case finished, stopped, switching, unsupported, thermal, missing, busy, higher, refused, changed, stalled, restoreFailed
+    case finished, stopped, switching, unsupported, missing, busy, higher, refused, changed, stalled, restoreFailed
 
     var message: String {
         switch self {
@@ -113,7 +110,6 @@ enum FanStop: String, Error, Sendable {
         case .stopped: "Session stopped."
         case .switching: "Switching modes…"
         case .unsupported: "This Mac does not expose the required fan controls."
-        case .thermal: "Cooling left to macOS due to heat or thermal pressure."
         case .missing: "A required sensor is unavailable."
         case .busy: "Another controller or the firmware has control."
         case .higher: "The fans already need more cooling than this setting allows."
@@ -284,8 +280,7 @@ extension SMCReader {
             return FanSample(mode: state, minimum: low, maximum: high, actual: actual, target: target)
         }
         guard fans.allSatisfy(\.valid) else { throw FanStop.missing }
-        return FanSnapshot(fans: fans, temperatures: reading.temperatures,
-                           nominal: ProcessInfo.processInfo.thermalState == .nominal)
+        return FanSnapshot(fans: fans, temperatures: reading.temperatures)
         #else
         throw FanStop.unsupported
         #endif

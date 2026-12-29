@@ -88,6 +88,8 @@ The app uses undocumented hardware interfaces. See the [SMC protocol notes](http
 
 While control is on, changes to Manual speeds or curve points apply live. Each fan keeps its starting speed and system target as a minimum. Editing Manual leaves its 15-minute deadline unchanged. With control off, you can preview settings without changing the fans.
 
+**SenseArc has no temperature or thermal pressure cutoff.** Manual and Boost keep their targets as temperatures rise. Above the last curve point, Curve holds that point’s speed. A low setting may provide too little cooling under load. Turn off **Fan control** to restore automatic cooling.
+
 Closing settings or hiding the widget keeps a session running. Quitting, sleep, lost contact with the app or missing sensor data ends control. The switch stays off after a safety stop and at login.
 
 ### Shape the fan curve
@@ -100,7 +102,7 @@ The graph supports two to eight points from 40°C to 90°C. The orange marker fo
 <summary>Safeguards, automatic recovery and helper removal</summary>
 
 - SenseArc checks both fans before claiming either one. It refuses a target outside a fan’s reported range or below its current speed or system target. Actual speeds can fluctuate.
-- The helper releases control if macOS reports elevated thermal pressure, the system takes over, or a reading reaches an app cutoff. These are CPU 95°C, GPU 88°C, PMIC 90°C, battery 43°C and SSD 70°C. These limits are app policies, not hardware ratings.
+- The helper ends the session if the system takes over, a fan fails to follow its target, or a required sensor reading becomes unavailable or invalid.
 - The helper checks for delayed changes for at least three seconds after release. A watchdog can restore automatic mode if the controller stops responding. If a fan stays in manual mode, quit other controllers and choose **Restore Automatic Control…**. This releases both manual fans. Restart the Mac if you can’t verify automatic mode.
 - The system helper is installed in `/Library/PrivilegedHelperTools` and registered with launchd. It does not store your password. An update that changes the app signature requires **Reconnect Fan Helper…**.
 - Before uninstalling, end any session and verify **macOS automatic**. Open the **…** menu in Fan control, select **Remove Fan Helper…** and approve the prompt. Then quit SenseArc and move the app to the Trash.

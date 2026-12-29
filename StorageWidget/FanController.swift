@@ -34,7 +34,7 @@ private final class FanRequest {
 }
 
 // A new session can follow only an explicitly requested and verified handoff.
-// Lost heartbeats, sleep, thermal stops and Manual expiry always turn control off.
+// Lost heartbeats, sleep, hardware faults and Manual expiry always turn control off.
 enum FanControlState {
     case off, running, switching, stopping, recovering
 

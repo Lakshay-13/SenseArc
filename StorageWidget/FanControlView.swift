@@ -16,7 +16,7 @@ struct FanControlView: View {
                     .toggleStyle(.switch)
                     .disabled(!fans.enabled && (fans.busy || fans.configuring || !fans.helperReady || fans.blocked != nil))
                     .accessibilityIdentifier("fan-enabled")
-                    .help("Apply the selected mode. Turn off to return both fans to macOS.")
+                    .help("The selected mode stays active at high temperatures. Turn off to return both fans to macOS.")
                 if fans.hasHelper {
                     Menu {
                         Button("Repair Fan Helper…") { fans.configureHelper() }

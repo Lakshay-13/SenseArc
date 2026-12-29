@@ -501,13 +501,12 @@ private final class TestFanWriter: FanWriter {
         return true
     }
 
-    func snapshot(cpu: Double = 75, nominal: Bool = true, actual: Int? = nil) -> FanSnapshot {
+    func snapshot(cpu: Double = 75, actual: Int? = nil) -> FanSnapshot {
         let fans = (0...1).map {
             FanSample(mode: modes[$0], minimum: 1458, maximum: 5777,
                       actual: Double(actual ?? targets[$0]), target: Double(targets[$0]))
         }
-        return FanSnapshot(fans: fans, temperatures: [.cpu: cpu, .gpu: 55, .pmic: 58, .battery: 32, .ssd: 33],
-                           nominal: nominal)
+        return FanSnapshot(fans: fans, temperatures: [.cpu: cpu, .gpu: 55, .pmic: 58, .battery: 32, .ssd: 33])
     }
 }
 
@@ -551,7 +550,7 @@ final class FanControlTests: XCTestCase {
         }
     }
 
-    func testBoostCanRunPastFiveMinutesButStillReleasesOnHeat() throws {
+    func testBoostKeepsRunningPastFiveMinutesAndAtHighTemperature() throws {
         let writer = TestFanWriter()
         var session = FanSession(plan: FanPlan(mode: .boost))
         try session.update(writer.snapshot(actual: 3200), elapsed: 0, writer: writer)
@@ -565,9 +564,9 @@ final class FanControlTests: XCTestCase {
             XCTAssertEqual(writer.modes, [1, 1])
         }
         XCTAssertEqual(writer.writes, [5000, 5000])
-        XCTAssertThrowsError(try session.update(writer.snapshot(cpu: 95), elapsed: 86_401, writer: writer)) {
-            XCTAssertEqual($0 as? FanStop, .thermal)
-        }
+        try session.update(writer.snapshot(cpu: 95), elapsed: 86_401, writer: writer)
+        XCTAssertEqual(writer.modes, [1, 1])
+        XCTAssertEqual(writer.targets, [5000, 5000])
         XCTAssertTrue(session.restore(writer, pause: {}))
         XCTAssertEqual(writer.modes, [0, 0])
     }
@@ -616,7 +615,7 @@ final class FanControlTests: XCTestCase {
         for i in 0...1 {
             var fans = snapshot.fans
             fans[i] = FanSample(mode: 0, minimum: 1458, maximum: 4999, actual: 1800, target: 1800)
-            let limited = FanSnapshot(fans: fans, temperatures: snapshot.temperatures, nominal: true)
+            let limited = FanSnapshot(fans: fans, temperatures: snapshot.temperatures)
             XCTAssertThrowsError(try session.update(limited, elapsed: 0, writer: writer)) {
                 XCTAssertEqual($0 as? FanStop, .unsupported)
             }
@@ -654,12 +653,44 @@ final class FanControlTests: XCTestCase {
         XCTAssertEqual(writer.writes.count, 2)
     }
 
-    func testNoClaimOfManualSystemOrHotFans() {
+    func testAllModesAllowHighValidTemperaturesAtStartAndDuringControl() throws {
+        let readings: [ThermalSource: Double] = [.cpu: 100, .gpu: 91, .pmic: 93, .battery: 45, .ssd: 73]
+        for mode in FanPlan.Mode.allCases {
+            let writer = TestFanWriter()
+            let plan = FanPlan(mode: mode)
+            var session = FanSession(plan: plan)
+            let start = FanSnapshot(fans: writer.snapshot().fans, temperatures: readings)
+            let targets = plan.targets(at: 100)
+            XCTAssertEqual(try session.preflight(start), targets)
+            try session.update(start, elapsed: 0, writer: writer)
+            let active = FanSnapshot(fans: writer.snapshot().fans, temperatures: readings)
+            try session.update(active, elapsed: 10, writer: writer)
+            XCTAssertEqual(writer.targets, targets)
+            XCTAssertEqual(writer.modes, [1, 1])
+            XCTAssertTrue(session.restore(writer, pause: {}))
+            XCTAssertEqual(writer.modes, [0, 0])
+        }
+    }
+
+    func testMissingOrInvalidReadingsStillBlockEverySensor() {
+        let sample = TestFanWriter().snapshot(cpu: 99)
+        for source in ThermalSource.allCases {
+            for invalid: Double? in [nil, .nan, .infinity, 0] {
+                var readings = sample.temperatures
+                readings[source] = invalid
+                let snapshot = FanSnapshot(fans: sample.fans, temperatures: readings)
+                XCTAssertThrowsError(try snapshot.validate()) {
+                    XCTAssertEqual($0 as? FanStop, .missing)
+                }
+            }
+        }
+    }
+
+    func testNoClaimOfManualSystemOrUnverifiableFans() {
         let writer = TestFanWriter()
         var session = FanSession(plan: FanPlan())
-        let missing = FanSnapshot(fans: writer.snapshot().fans, temperatures: [:], nominal: true)
-        for snapshot in [writer.snapshot(nominal: false), writer.snapshot(cpu: 96), missing,
-                         writer.snapshot(actual: 5001), writer.snapshot(cpu: .nan)] {
+        let missing = FanSnapshot(fans: writer.snapshot().fans, temperatures: [:])
+        for snapshot in [missing, writer.snapshot(actual: 5001), writer.snapshot(cpu: .nan)] {
             XCTAssertThrowsError(try session.update(snapshot, elapsed: 0, writer: writer))
             XCTAssertTrue(session.owned.isEmpty)
         }
@@ -708,7 +739,7 @@ final class FanControlTests: XCTestCase {
         XCTAssertTrue(writer.writes.isEmpty)
     }
 
-    func testCurveKeepsAdjustingPastFifteenMinutesAndReleasesOnHeat() throws {
+    func testCurveKeepsAdjustingPastFifteenMinutesAndHoldsLastPointAtHighTemperature() throws {
         let writer = TestFanWriter()
         var plan = FanPlan(mode: .curve)
         plan.curve = try XCTUnwrap(FanCurve(arguments: [40, 1500, 60, 2000, 80, 2800, 90, 3000]))
@@ -721,9 +752,10 @@ final class FanControlTests: XCTestCase {
         XCTAssertEqual(writer.targets, [1900, 1900]) // GPU is warmer at 55°C.
         try session.update(writer.snapshot(cpu: 60), elapsed: 86_400, writer: writer)
         XCTAssertEqual(writer.targets, [2000, 2000])
-        XCTAssertThrowsError(try session.update(writer.snapshot(cpu: 95), elapsed: 86_401, writer: writer)) {
-            XCTAssertEqual($0 as? FanStop, .thermal)
-        }
+        try session.update(writer.snapshot(cpu: 95), elapsed: 86_401, writer: writer)
+        XCTAssertEqual(writer.targets, [3000, 3000])
+        try session.update(writer.snapshot(cpu: 101), elapsed: 86_402, writer: writer)
+        XCTAssertEqual(writer.targets, [3000, 3000])
         XCTAssertTrue(session.restore(writer, pause: {}))
         XCTAssertEqual(writer.modes, [0, 0])
     }
@@ -817,7 +849,7 @@ final class FanControlTests: XCTestCase {
             XCTAssertEqual(state.enabled, state == .running || state == .switching)
             XCTAssertEqual(state.afterRelease(.switching, automatic: true), state == .switching ? .running : .off)
             XCTAssertEqual(state.afterRelease(.switching, automatic: false), .off)
-            for reason: FanStop? in [nil, .finished, .stopped, .thermal, .missing, .higher, .changed,
+            for reason: FanStop? in [nil, .finished, .stopped, .missing, .higher, .changed,
                                     .restoreFailed, .stalled, .refused, .unsupported, .busy] {
                 XCTAssertEqual(state.afterRelease(reason, automatic: true), .off)
             }
@@ -870,7 +902,7 @@ final class FanControlTests: XCTestCase {
         XCTAssertNil(peer.receivedPlan)
     }
 
-    func testRejectsBadLiveSettingsAndHeatDuringModeSwitch() throws {
+    func testRejectsBadLiveSettingsAndAllowsHighTemperatureDuringModeSwitch() throws {
         let app = try XCTUnwrap(FanLink())
         let peer = try XCTUnwrap(FanLink(id: app.id, appPID: getpid(), appUID: getuid()))
         var invalid = FanPlan(mode: .manual)
@@ -886,7 +918,7 @@ final class FanControlTests: XCTestCase {
         }
         XCTAssertThrowsError(try session.update(writer.snapshot(cpu: 96), elapsed: 2, writer: writer,
                                                  livePlan: FanPlan(mode: .curve))) {
-            XCTAssertEqual($0 as? FanStop, .thermal)
+            XCTAssertEqual($0 as? FanStop, .switching)
         }
         writer.modes[0] = 0
         XCTAssertThrowsError(try session.update(writer.snapshot(), elapsed: 3, writer: writer,
@@ -918,17 +950,18 @@ final class FanControlTests: XCTestCase {
         }
     }
 
-    func testThermalPressureSpeedDriftAndMissingTelemetryEndActiveSessions() throws {
-        for scenario in 0...4 {
+    func testSpeedDriftMissingTelemetryAndFirmwareTakeoverEndActiveSessions() throws {
+        for reason: FanStop in [.stalled, .missing, .changed] {
             let writer = TestFanWriter()
             var session = FanSession(plan: FanPlan())
             try session.update(writer.snapshot(), elapsed: 0, writer: writer)
-            if scenario == 4 { writer.modes[0] = 3 }
-            let next = [writer.snapshot(cpu: 100), writer.snapshot(nominal: false),
-                        writer.snapshot(actual: 1800), writer.snapshot(cpu: 0), writer.snapshot()][scenario]
-            XCTAssertThrowsError(try session.update(next, elapsed: 7, writer: writer))
+            if reason == .changed { writer.modes[0] = 3 }
+            let next = writer.snapshot(cpu: reason == .missing ? 0 : 100, actual: reason == .stalled ? 1800 : nil)
+            XCTAssertThrowsError(try session.update(next, elapsed: 7, writer: writer)) {
+                XCTAssertEqual($0 as? FanStop, reason)
+            }
             XCTAssertTrue(session.restore(writer, pause: {}))
-            XCTAssertEqual(writer.modes, scenario == 4 ? [3, 0] : [0, 0])
+            XCTAssertEqual(writer.modes, reason == .changed ? [3, 0] : [0, 0])
         }
     }
 
