@@ -179,6 +179,10 @@ final class StorageWidgetTests: XCTestCase {
         }
     }
 
+    func testTemperatureDisplayOrder() {
+        XCTAssertEqual(ThermalSource.allCases, [.cpu, .gpu, .pmic, .battery, .ssd])
+    }
+
     @MainActor
     func testFiveTemperaturesFitBesideOneDriveAndBelowMultipleDrives() {
         let hot = SensorReading(fans: [5300, 5700], temperatures: [

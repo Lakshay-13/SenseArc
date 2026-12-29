@@ -5,8 +5,8 @@ import IOKit.hidsystem
 enum ThermalSource: String, CaseIterable, Sendable {
     case cpu = "CPU"
     case gpu = "GPU"
-    case battery = "Battery"
     case pmic = "PMIC"
+    case battery = "Battery"
     case ssd = "SSD"
 
     // Display scales only. These are not hardware limits or alarms.

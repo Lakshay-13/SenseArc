@@ -43,14 +43,14 @@ struct SensorView: View {
                     HStack(spacing: 12) {
                         VStack(spacing: 6) {
                             fans.frame(maxHeight: .infinity)
-                            temperature(.ssd)
+                            temperature(.pmic)
                         }
                         .frame(width: 132)
                         Divider()
                         VStack(spacing: 6) {
                             HStack(spacing: 12) { temperature(.cpu); temperature(.gpu) }
                                 .frame(maxHeight: .infinity)
-                            HStack(spacing: 12) { temperature(.battery); temperature(.pmic) }
+                            HStack(spacing: 12) { temperature(.battery); temperature(.ssd) }
                         }
                     }
                 }
