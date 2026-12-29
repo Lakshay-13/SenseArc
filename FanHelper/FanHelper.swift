@@ -136,7 +136,7 @@ final class FanHelper: NSObject, NSXPCListenerDelegate, FanServiceProtocol {
         guard lock >= 0 else { return .busy }
         defer { close(lock) }
         if plan == nil {
-            guard link.receive(timeout: 1500), let smc = SMCReader(),
+            guard link.receive(timeout: 1500), link.receivedPlan == nil, let smc = SMCReader(),
                   smc.value("FNum") == 2, smc.value("Ftst") == 0 else { return .unsupported }
             let manual = Set((0...1).filter { smc.mode($0) == 1 })
             let restored = FanSession.release(manual, writer: smc) { usleep(100_000) }
@@ -156,6 +156,7 @@ final class FanHelper: NSObject, NSXPCListenerDelegate, FanServiceProtocol {
         var stop = FanStop.stopped
         do {
             while link.receive(timeout: 1500) {
+                guard let current = link.receivedPlan else { throw FanStop.refused }
                 let reading = await reader.sample()
                 let snapshot = try smc.snapshot(reading)
                 let now = clock.now
@@ -163,7 +164,7 @@ final class FanHelper: NSObject, NSXPCListenerDelegate, FanServiceProtocol {
                 last = now
                 let duration = start.duration(to: now).components
                 let elapsed = Double(duration.seconds) + Double(duration.attoseconds) / 1e18
-                try session.update(snapshot, elapsed: elapsed, writer: writer)
+                try session.update(snapshot, elapsed: elapsed, writer: writer, livePlan: current)
             }
         } catch let reason as FanStop {
             stop = reason

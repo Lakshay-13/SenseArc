@@ -77,21 +77,29 @@ The app uses undocumented hardware interfaces. See the [SMC protocol notes](http
 
 1. Open `/Applications/SenseArc.app` and select **Fan Control…** in the menu bar.
 2. Choose **Install Fan Helper…** and approve the macOS prompt. Installation leaves the fans on automatic. The helper accepts commands from the approved app build and account. Sessions on that build need no further password prompts.
-3. Start with **Test**. Check that both RPM readings change and that **macOS automatic** returns when the test ends.
+3. Choose a mode, then turn on the **Fan control** switch at the top. With the switch on, selecting another mode automatically applies it after SenseArc releases both fans to macOS and checks the new settings. This can take a few seconds.
+4. Turn the switch off to return both fans to macOS. You can also choose **Return Fans to macOS** from the menu bar. Check for **macOS automatic**.
 
 | Mode | Target | Duration |
 | --- | --- | --- |
-| Test | 2,900 RPM on both fans | 10 seconds |
-| Boost | 5,000 RPM on both fans, if both support it | Until stopped or a safeguard trips |
+| Boost | 5,000 RPM on both fans, if both support it | No timer |
 | Manual | 1,500–3,000 RPM per fan | Up to 15 minutes |
-| Curve | 1,800–3,000 RPM based on the warmer of CPU and GPU | Up to 15 minutes |
+| Curve | 1,500–3,000 RPM based on the warmer of CPU and GPU | No timer |
 
-**Return Fans to macOS** ends the session from the menu bar or fan settings. Closing settings or hiding the widget keeps a session running. Quitting, sleep, lost contact with the app or missing sensor data ends control. Boost never starts at login.
+While control is on, changes to Manual speeds or curve points apply live. Each fan keeps its starting speed and system target as a minimum. Editing Manual leaves its 15-minute deadline unchanged. With control off, you can preview settings without changing the fans.
+
+Closing settings or hiding the widget keeps a session running. Quitting, sleep, lost contact with the app or missing sensor data ends control. The switch stays off after a safety stop and at login.
+
+### Shape the fan curve
+
+Select **Curve** and drag a point left or right to change its temperature, or up or down to set its speed. The controls below the graph adjust the selected point by 1°C or 50 RPM. Use **+** and **−** to add or remove points. **Reset curve** restores the six defaults.
+
+The graph supports two to eight points from 40°C to 90°C. The orange marker follows the warmer processor. Both fans follow the same curve. SenseArc interpolates between points and holds the nearest endpoint outside the curve. Speed can stay level or increase as temperature rises. Your curve saves automatically.
 
 <details>
 <summary>Safeguards, automatic recovery and helper removal</summary>
 
-- SenseArc checks both fans before claiming either one. It refuses a target outside a fan’s reported range or below its current speed or system target. Curve keeps that initial floor. Actual speeds can fluctuate. Test releases control if either fan reaches 3,000 RPM.
+- SenseArc checks both fans before claiming either one. It refuses a target outside a fan’s reported range or below its current speed or system target. Actual speeds can fluctuate.
 - The helper releases control if macOS reports elevated thermal pressure, the system takes over, or a reading reaches an app cutoff. These are CPU 95°C, GPU 88°C, PMIC 90°C, battery 43°C and SSD 70°C. These limits are app policies, not hardware ratings.
 - The helper checks for delayed changes for at least three seconds after release. A watchdog can restore automatic mode if the controller stops responding. If a fan stays in manual mode, quit other controllers and choose **Restore Automatic Control…**. This releases both manual fans. Restart the Mac if you can’t verify automatic mode.
 - The system helper is installed in `/Library/PrivilegedHelperTools` and registered with launchd. It does not store your password. An update that changes the app signature requires **Reconnect Fan Helper…**.

@@ -31,10 +31,11 @@ enum FanCommand: Codable, Equatable {
     }
 }
 
-// The XPC request selects a fixed plan. A separate heartbeat from the app's
-// main thread lets the helper detect an unresponsive UI during long sessions.
+// XPC authorizes the session. The authenticated main-thread heartbeat carries
+// live edits. A mode change must end the current session and pass preflight again.
 final class FanLink {
     let id: UUID
+    private(set) var receivedPlan: FanPlan?
     private var listener: Int32 = -1
     private var peer: Int32 = -1
     var connected: Bool { peer >= 0 }
@@ -87,7 +88,7 @@ final class FanLink {
     }
 
     // Called from the app's main thread. A frozen app stops sending pulses.
-    func pulse(expectedUID: uid_t = 0) -> Bool {
+    func pulse(plan: FanPlan? = nil, expectedUID: uid_t = 0) -> Bool {
         if listener >= 0 {
             peer = accept(listener, nil, nil)
             if peer < 0 { return errno == EAGAIN || errno == EINTR }
@@ -96,15 +97,33 @@ final class FanLink {
             listener = -1
             unlink(path)
         }
-        var byte: UInt8 = 1
-        return peer >= 0 && send(peer, &byte, 1, 0) == 1
+        guard peer >= 0, var data = try? JSONEncoder().encode(plan?.arguments ?? []) else { return false }
+        data.append(10)
+        return data.withUnsafeBytes { send(peer, $0.baseAddress, $0.count, 0) == $0.count }
     }
 
     func receive(timeout: Int32) -> Bool {
+        receivedPlan = nil
+        guard peer >= 0 else { return false }
         var descriptor = pollfd(fd: peer, events: Int16(POLLIN), revents: 0)
-        guard poll(&descriptor, 1, timeout) > 0, descriptor.revents == POLLIN else { return false }
-        var bytes = [UInt8](repeating: 0, count: 32)
-        return recv(peer, &bytes, bytes.count, 0) > 0
+        let deadline = ContinuousClock.now + .milliseconds(timeout)
+        var buffer = Data()
+        var bytes = [UInt8](repeating: 0, count: 512)
+        // Stream reads can split or combine pulses. Bound the total wait and
+        // drain queued edits together so old pulses cannot extend a session.
+        repeat {
+            let remaining = ContinuousClock.now.duration(to: deadline).components
+            let ms = Int32(remaining.seconds * 1000 + remaining.attoseconds / 1_000_000_000_000_000)
+            guard ms > 0, poll(&descriptor, 1, ms) > 0, descriptor.revents == POLLIN else { return false }
+            let count = recv(peer, &bytes, bytes.count, 0)
+            guard count > 0, buffer.count + count <= 512 else { return false }
+            buffer.append(contentsOf: bytes.prefix(count))
+        } while buffer.last != 10
+        guard let latest = buffer.split(separator: 10).last,
+              let arguments = try? JSONDecoder().decode([Int].self, from: latest) else { return false }
+        if arguments.isEmpty { return true } // Restore-only heartbeat.
+        receivedPlan = FanPlan(arguments: arguments)
+        return receivedPlan != nil
     }
 
     func disconnect() {

@@ -2,65 +2,72 @@ import Foundation
 
 struct FanPlan: Equatable, Sendable {
     enum Mode: Int, CaseIterable, Sendable {
-        case boost, manual, curve, check
+        // Wire values shared with the helper. The retired Test mode used 3.
+        case boost = 0, manual = 1, curve = 2
 
         var title: String {
             switch self {
             case .boost: "Boost"
             case .manual: "Manual"
             case .curve: "Curve"
-            case .check: "Test"
             }
         }
     }
 
     static let adjustableRPM = 1500...3000
     static let boostRPM = 5000
-    static let testRPM = 2900
     var mode: Mode = .boost
     var first = 2500
     var second = 2500
-    var start = 60
-    var end = 85
+    var curve = FanCurve()
 
     var allowedRPM: ClosedRange<Int> {
         switch mode {
         case .boost: Self.boostRPM...Self.boostRPM
-        case .check: Self.testRPM...Self.testRPM
         case .manual, .curve: Self.adjustableRPM
         }
     }
 
     var duration: Int? {
         switch mode {
-        case .boost: nil
-        case .manual, .curve: 900
-        case .check: 10
+        case .boost, .curve: nil
+        case .manual: 900
         }
     }
 
-    var arguments: [Int] { [mode.rawValue, first, second, start, end] }
+    var arguments: [Int] {
+        switch mode {
+        case .boost: [mode.rawValue]
+        case .manual: [mode.rawValue, first, second]
+        case .curve: [mode.rawValue] + curve.arguments
+        }
+    }
 
     init(mode: Mode = .boost) { self.mode = mode }
 
     init?(arguments: [Int]) {
-        guard arguments.count == 5, let mode = Mode(rawValue: arguments[0]),
-              Self.adjustableRPM.contains(arguments[1]), Self.adjustableRPM.contains(arguments[2]),
-              (40...70).contains(arguments[3]), (75...90).contains(arguments[4]) else { return nil }
+        guard let raw = arguments.first, let mode = Mode(rawValue: raw) else { return nil }
         self.mode = mode
-        first = arguments[1]
-        second = arguments[2]
-        start = arguments[3]
-        end = arguments[4]
+        switch mode {
+        case .boost:
+            guard arguments.count == 1 else { return nil }
+        case .manual:
+            guard arguments.count == 3, Self.adjustableRPM.contains(arguments[1]),
+                  Self.adjustableRPM.contains(arguments[2]) else { return nil }
+            first = arguments[1]
+            second = arguments[2]
+        case .curve:
+            guard let curve = FanCurve(arguments: Array(arguments.dropFirst())) else { return nil }
+            self.curve = curve
+        }
     }
 
     func targets(at temperature: Double) -> [Int] {
         switch mode {
-        case .boost, .check: return [allowedRPM.upperBound, allowedRPM.upperBound]
+        case .boost: return [Self.boostRPM, Self.boostRPM]
         case .manual: return [first, second]
         case .curve:
-            let fraction = min(1, max(0, (temperature - Double(start)) / Double(end - start)))
-            let rpm = 1800 + 50 * Int((24 * fraction).rounded())
+            let rpm = curve.rpm(at: temperature)
             return [rpm, rpm]
         }
     }
@@ -98,12 +105,13 @@ struct FanSnapshot: Sendable {
 }
 
 enum FanStop: String, Error, Sendable {
-    case finished, stopped, unsupported, thermal, missing, busy, higher, refused, changed, stalled, restoreFailed
+    case finished, stopped, switching, unsupported, thermal, missing, busy, higher, refused, changed, stalled, restoreFailed
 
     var message: String {
         switch self {
         case .finished: "Session finished."
         case .stopped: "Session stopped."
+        case .switching: "Switching modes…"
         case .unsupported: "This Mac does not expose the required fan controls."
         case .thermal: "Cooling left to macOS due to heat or thermal pressure."
         case .missing: "A required sensor is unavailable."
@@ -127,7 +135,7 @@ protocol FanWriter {
 // The helper owns only fans that were in automatic mode and that it attempted to claim.
 // All exit paths, including a rejected second write, must release the first fan.
 struct FanSession {
-    let plan: FanPlan
+    private(set) var plan: FanPlan
     private(set) var owned = Set<Int>()
     private(set) var applied: [Int] = []
     private var baseline: [Int] = []
@@ -152,11 +160,18 @@ struct FanSession {
         return targets
     }
 
-    mutating func update(_ snapshot: FanSnapshot, elapsed: Double, writer: FanWriter) throws {
+    mutating func update(_ snapshot: FanSnapshot, elapsed: Double, writer: FanWriter,
+                         livePlan: FanPlan? = nil) throws {
         if let duration = plan.duration, elapsed >= Double(duration) { throw FanStop.finished }
         try snapshot.validate()
+        let switching = livePlan.map { $0.mode != plan.mode } ?? false
+        if let livePlan, livePlan != plan {
+            guard FanPlan(arguments: livePlan.arguments) != nil else { throw FanStop.refused }
+            if !switching { plan = livePlan }
+        }
         let requested = plan.targets(at: snapshot.hottestProcessor)
         if owned.isEmpty {
+            guard !switching else { throw FanStop.switching }
             _ = try preflight(snapshot)
             baseline = snapshot.fans.map { Int(max($0.actual, $0.target, $0.minimum).rounded(.up)) }
             for i in requested.indices {
@@ -174,17 +189,18 @@ struct FanSession {
         if !modes.allSatisfy({ $0 == 1 }) {
             guard awaitingMode, elapsed - changedAt < 2,
                   modes.allSatisfy({ $0 == 0 || $0 == 1 }) else { throw FanStop.changed }
+            if switching { throw FanStop.switching }
             return
         }
         awaitingMode = false
         for fan in snapshot.fans {
-            if plan.mode == .check && fan.actual >= 3000 { throw FanStop.higher }
             if fan.actual > Double(plan.allowedRPM.upperBound) + 100 { throw FanStop.higher }
         }
         if !applied.isEmpty {
             let confirmed = zip(snapshot.fans, applied).allSatisfy { abs($0.target - Double($1)) <= 1 }
             if !confirmed {
                 guard awaitingTarget, elapsed - changedAt < 2 else { throw FanStop.refused }
+                if switching { throw FanStop.switching }
                 return
             }
             awaitingTarget = false
@@ -195,8 +211,13 @@ struct FanSession {
                 offSpeedSince = nil
             }
         }
+        // An explicit switch cannot override a simultaneous safety failure.
+        if switching { throw FanStop.switching }
         let next = zip(requested, baseline).map(max)
         guard next != applied else { return }
+        for (fan, rpm) in zip(snapshot.fans, next) {
+            guard (fan.minimum...fan.maximum).contains(Double(rpm)) else { throw FanStop.unsupported }
+        }
         for i in next.indices {
             if applied.isEmpty {
                 guard let current = writer.target(i), current <= Double(next[i]) else { throw FanStop.higher }

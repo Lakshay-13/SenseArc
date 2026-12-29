@@ -8,9 +8,15 @@ struct FanControlView: View {
             HStack {
                 Text("Fan control").font(.system(size: 18, weight: .semibold))
                 Spacer()
-                Text(fans.automatic ? "macOS automatic" : fans.snapshot == nil ? "Checking…" : "Manual mode")
+                Text(status)
                     .font(.callout).foregroundStyle(.secondary)
                     .accessibilityIdentifier("fan-status")
+                Toggle("Fan control", isOn: Binding(get: { fans.enabled }, set: fans.setEnabled))
+                    .labelsHidden()
+                    .toggleStyle(.switch)
+                    .disabled(!fans.enabled && (fans.busy || fans.configuring || !fans.helperReady || fans.blocked != nil))
+                    .accessibilityIdentifier("fan-enabled")
+                    .help("Apply the selected mode. Turn off to return both fans to macOS.")
                 if fans.hasHelper {
                     Menu {
                         Button("Repair Fan Helper…") { fans.configureHelper() }
@@ -39,17 +45,25 @@ struct FanControlView: View {
             }
             .padding(10)
             .background(.primary.opacity(0.05), in: RoundedRectangle(cornerRadius: 10))
-            Picker("Fan session", selection: $fans.plan.mode) {
-                ForEach(FanPlan.Mode.allCases, id: \.self) { Text($0.title).tag($0) }
+            HStack {
+                Picker("Fan session", selection: $fans.plan.mode) {
+                    ForEach(FanPlan.Mode.allCases, id: \.self) { Text($0.title).tag($0) }
+                }
+                .pickerStyle(.segmented)
+                .labelsHidden()
+                .disabled(fans.configuring || (fans.busy && !fans.enabled))
+                .accessibilityIdentifier("fan-profile")
+                Spacer()
+                if let sessionSummary {
+                    Text(sessionSummary)
+                        .font(.callout).monospacedDigit().foregroundStyle(.secondary)
+                        .accessibilityIdentifier("fan-summary")
+                }
             }
-            .pickerStyle(.segmented)
-            .labelsHidden()
-            .disabled(fans.busy || fans.configuring)
-            .accessibilityIdentifier("fan-profile")
 
             Group {
                 switch fans.plan.mode {
-                case .boost, .check:
+                case .boost:
                     EmptyView()
                 case .manual:
                     VStack(spacing: 6) {
@@ -57,19 +71,15 @@ struct FanControlView: View {
                         slider("Fan 2", $fans.plan.second, 1500...3000, step: 50, unit: "RPM")
                     }
                 case .curve:
-                    VStack(spacing: 5) {
-                        slider("1,800 RPM", $fans.plan.start, 40...70, step: 1, unit: "°C")
-                        slider("3,000 RPM", $fans.plan.end, 75...90, step: 1, unit: "°C")
-                        Text("Follows the warmer of CPU and GPU.").font(.caption)
-                    }
+                    FanCurveEditor(curve: $fans.plan.curve, temperature: processorTemperature)
                 }
             }
-            .disabled(fans.busy || fans.configuring)
+            .disabled(fans.configuring || (fans.busy && !fans.enabled))
             .frame(maxWidth: .infinity, alignment: .leading)
-            Divider()
             let message = fans.busy || fans.configuring || !fans.helperReady || fans.message == FanStop.restoreFailed.message
                 ? fans.message : (fans.blocked?.message ?? fans.message)
             if !message.isEmpty {
+                Divider()
                 Text(message)
                     .font(.callout)
                     .foregroundStyle(fans.message == FanStop.restoreFailed.message ? Color.red : .secondary)
@@ -82,23 +92,9 @@ struct FanControlView: View {
                 Button(fans.hasHelper ? "Reconnect Fan Helper…" : "Install Fan Helper…") { fans.configureHelper() }
                     .accessibilityIdentifier("fan-install")
                     .disabled(fans.snapshot == nil)
-            } else if fans.busy {
-                Button("Return Fans to macOS") { fans.stop() }
-                    .accessibilityIdentifier("fan-stop")
-            } else if fans.snapshot?.fans.contains(where: { $0.mode == 1 }) == true {
-                Button("Restore Automatic Control…") { fans.start(releaseOnly: true) }
+            } else if !fans.busy && fans.snapshot?.fans.contains(where: { $0.mode == 1 }) == true {
+                Button("Restore Automatic Control…") { fans.recover() }
                     .accessibilityIdentifier("fan-recover")
-            } else {
-                HStack {
-                    Button("Start \(fans.plan.mode.title)…") { fans.start() }
-                        .disabled(fans.blocked != nil)
-                        .buttonStyle(.borderedProminent)
-                        .accessibilityIdentifier("fan-start")
-                    Spacer()
-                    Text(sessionSummary)
-                        .font(.callout).monospacedDigit().foregroundStyle(.secondary)
-                        .accessibilityIdentifier("fan-summary")
-                }
             }
         }
         .controlSize(.regular)
@@ -111,14 +107,24 @@ struct FanControlView: View {
         }
     }
 
-    private var sessionSummary: String {
-        let plan = fans.plan
-        guard let duration = plan.duration else { return "\(FanPlan.boostRPM.formatted()) RPM · Until stopped" }
-        let time = duration < 60 ? "\(duration) sec" : "\(duration / 60) min"
-        switch plan.mode {
-        case .boost, .check: return "\(plan.allowedRPM.upperBound.formatted()) RPM · \(time)"
-        case .manual, .curve: return time
-        }
+    private var status: String {
+        if fans.state == .switching { return "Switching…" }
+        if fans.state == .stopping || fans.state == .recovering { return "Releasing…" }
+        if fans.automatic { return fans.enabled ? "Starting…" : "macOS automatic" }
+        if fans.snapshot == nil { return "Checking…" }
+        return fans.enabled ? "SenseArc" : "Manual mode"
+    }
+
+    private var processorTemperature: Double? {
+        guard let snapshot = fans.snapshot, snapshot.temperatures[.cpu] != nil,
+              snapshot.temperatures[.gpu] != nil else { return nil }
+        return snapshot.hottestProcessor
+    }
+
+    private var sessionSummary: String? {
+        if let duration = fans.plan.duration { return "\(duration / 60) min" }
+        if fans.plan.mode == .boost { return "\(FanPlan.boostRPM.formatted()) RPM" }
+        return nil
     }
 
     private func slider(_ label: String, _ value: Binding<Int>, _ range: ClosedRange<Double>,

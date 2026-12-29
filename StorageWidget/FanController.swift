@@ -33,18 +33,46 @@ private final class FanRequest {
     func close() { connection.invalidate() }
 }
 
+// A new session can follow only an explicitly requested and verified handoff.
+// Lost heartbeats, sleep, thermal stops and Manual expiry always turn control off.
+enum FanControlState {
+    case off, running, switching, stopping, recovering
+
+    var enabled: Bool { self == .running || self == .switching }
+
+    func afterRelease(_ reason: FanStop?, automatic: Bool) -> Self {
+        self == .switching && reason == .switching && automatic ? .running : .off
+    }
+}
+
 @MainActor
 final class FanController: ObservableObject {
     @Published var showingControls = false
-    @Published var plan = FanPlan()
-    @Published private(set) var busy = false
+    @Published var plan = FanPlan() {
+        didSet {
+            if plan.curve != oldValue.curve {
+                defaults.set(plan.curve.arguments, forKey: Self.curveKey)
+            }
+        }
+    }
+    private static let curveKey = "fanCurvePoints"
+    private let defaults: UserDefaults
+    @Published private(set) var state = FanControlState.off
+    var busy: Bool { state != .off }
+    var enabled: Bool { state.enabled }
     @Published private(set) var message = ""
     @Published private(set) var snapshot: FanSnapshot?
     @Published private(set) var unavailable: FanStop?
     private let reader = SensorReader()
     private var link: FanLink?
-    private var session: Task<Void, Never>?
-    private var cancelling = false
+
+    init(defaults: UserDefaults = .standard) {
+        self.defaults = defaults
+        if let stored = defaults.array(forKey: Self.curveKey) as? [Int],
+           let curve = FanCurve(arguments: stored) {
+            plan.curve = curve
+        }
+    }
 
     var automatic: Bool {
         snapshot?.fans.allSatisfy { $0.mode == 0 || $0.mode == 3 } == true
@@ -116,72 +144,107 @@ final class FanController: ObservableObject {
         }
     }
 
-    func start(releaseOnly: Bool = false) {
+    func setEnabled(_ enabled: Bool) {
+        guard enabled else { stop(); return }
+        guard blocked == nil else { return }
+        start(releaseOnly: false)
+    }
+
+    func recover() { start(releaseOnly: true) }
+
+    private func start(releaseOnly: Bool) {
         guard helperReady, !busy, !configuring else { return }
-        busy = true
-        cancelling = false
+        state = releaseOnly ? .recovering : .running
         message = "Checking both fans…"
-        let request = plan
-        session = Task {
-            defer {
-                link?.disconnect()
-                link = nil
-                busy = false
-                session = nil
-            }
-            await refresh()
-            if cancelling { message = FanStop.stopped.message; return }
-            if !releaseOnly, let reason = blocked { message = reason.message; return }
-            guard let channel = FanLink() else { message = "Couldn’t start the local safety check."; return }
-            link = channel
-            let command: FanCommand = releaseOnly ? .restore(channel.id) : .start(channel.id, request.arguments)
-            guard let call = try? FanRequest(command) else {
-                helperReady = false
-                message = "Check the installed fan helper."
-                return
-            }
-            defer { call.close() }
-            var started: ContinuousClock.Instant?
-            var stopping: ContinuousClock.Instant?
-            let deadline = ContinuousClock.now + .seconds(6)
-            while call.result == nil {
-                let now = ContinuousClock.now
-                if !channel.connected && started == nil && !cancelling && now >= deadline { stop() }
-                if !cancelling && !channel.pulse() { stop() }
-                if cancelling {
-                    if stopping == nil { stopping = now }
-                    if let stopping, now >= stopping + .seconds(15) { break }
-                } else if channel.connected && !releaseOnly,
-                          let smc = SMCReader(), smc.mode(0) == 1, smc.mode(1) == 1 {
-                    if started == nil { started = now }
-                    if let duration = request.duration {
-                        let elapsed = (started ?? now).duration(to: now).components.seconds
-                        let remaining = max(0, duration - Int(elapsed))
-                        message = "\(request.mode.title) · \(remaining / 60)m \(remaining % 60)s remaining"
-                    } else {
-                        message = "Boost active · \(FanPlan.boostRPM.formatted()) RPM"
+        Task {
+            defer { state = .off }
+            var switching = false
+            repeat {
+                // Let the fans spin down under macOS after leaving a faster mode.
+                // Any safety block other than a high starting speed ends the handoff.
+                let deadline = ContinuousClock.now + .seconds(6)
+                while true {
+                    await refresh()
+                    guard state != .stopping else { message = FanStop.stopped.message; return }
+                    guard !releaseOnly, let reason = blocked else { break }
+                    guard switching, reason == .higher, ContinuousClock.now < deadline else {
+                        message = reason.message
+                        return
                     }
-                } else if channel.connected || started != nil {
-                    message = "Verifying fan modes…"
+                    message = "Waiting for fan speeds to settle…"
+                    try? await Task.sleep(for: .milliseconds(300))
                 }
-                try? await Task.sleep(for: .milliseconds(400))
-            }
-            channel.disconnect()
-            let reason = call.result.flatMap(FanStop.init(rawValue:))
-            if reason == nil { helperReady = false }
-            await refresh()
-            if !automatic && (started != nil || releaseOnly || reason == nil) {
-                message = FanStop.restoreFailed.message
-            } else {
-                message = reason?.message ?? "Fan helper disconnected. Check fan control."
-            }
+                let reason = await run(releaseOnly: releaseOnly)
+                guard state.afterRelease(reason, automatic: automatic) == .running else { return }
+                state = .running
+                switching = true
+            } while enabled
         }
+    }
+
+    private func run(releaseOnly: Bool) async -> FanStop? {
+        guard let channel = FanLink() else { message = "Couldn’t start the local safety check."; return nil }
+        link = channel
+        defer { channel.disconnect(); link = nil }
+        let request = plan
+        let command: FanCommand = releaseOnly ? .restore(channel.id) : .start(channel.id, request.arguments)
+        guard let call = try? FanRequest(command) else {
+            helperReady = false
+            message = "Check the installed fan helper."
+            return nil
+        }
+        defer { call.close() }
+        var started: ContinuousClock.Instant?
+        var stopping: ContinuousClock.Instant?
+        let deadline = ContinuousClock.now + .seconds(6)
+        while call.result == nil {
+            let now = ContinuousClock.now
+            if state == .running || state == .recovering {
+                if !channel.connected && now >= deadline || !channel.pulse(plan: releaseOnly ? nil : plan) {
+                    stop()
+                } else if channel.connected && !releaseOnly && request.mode != plan.mode {
+                    // The helper acknowledges only after both fans have been released.
+                    state = .switching
+                    message = FanStop.switching.message
+                }
+            }
+            if state == .stopping || state == .switching {
+                if stopping == nil { stopping = now }
+                if let stopping, now >= stopping + .seconds(15) { break }
+            } else if channel.connected && !releaseOnly,
+                      let smc = SMCReader(), smc.mode(0) == 1, smc.mode(1) == 1 {
+                if started == nil { started = now }
+                if let duration = request.duration {
+                    let elapsed = (started ?? now).duration(to: now).components.seconds
+                    let remaining = max(0, duration - Int(elapsed))
+                    message = "\(request.mode.title) · \(remaining / 60)m \(remaining % 60)s remaining"
+                } else {
+                    message = request.mode == .curve ? "Curve active" : "Boost active · \(FanPlan.boostRPM.formatted()) RPM"
+                }
+            } else if channel.connected || started != nil {
+                message = "Verifying fan modes…"
+            }
+            try? await Task.sleep(for: .milliseconds(400))
+        }
+        channel.disconnect()
+        let reason = call.result.flatMap(FanStop.init(rawValue:))
+        if reason == nil { helperReady = false }
+        await refresh()
+        if !automatic && (started != nil || releaseOnly || reason == nil || reason == .switching) {
+            message = FanStop.restoreFailed.message
+            return .restoreFailed
+        } else if state == .stopping && reason == .switching {
+            message = FanStop.stopped.message
+        } else {
+            message = reason?.message ?? "Fan helper disconnected. Check fan control."
+        }
+        return reason
     }
 
     func stop() {
         guard busy else { return }
-        cancelling = true
+        state = .stopping
         link?.disconnect()
-        message = "Stopping session…"
+        message = "Returning fans to macOS…"
     }
 }
