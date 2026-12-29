@@ -8,7 +8,7 @@ DiskArc is a native macOS desktop widget that shows how much space is used and f
 
 - **Adaptive layout.** The panel resizes as drives connect or disconnect. Up to three drives fit in one row, four form a `2 × 2` grid, and five or six use a `3 × 2` grid. Larger setups add rows and scroll when needed.
 - **Three gauge styles.** Choose a bar, a full ring, or an open arc. Turn on percentages to show the share used and free beside each capacity reading.
-- **Combined storage.** Show total, used, and free space across drives with readable capacity. Use **Appearance → Drives in Total** to choose which drives count. Every connected drive still has its own gauge. Shared APFS containers count once in the total when any selected drive contributes them.
+- **Combined storage.** Show total, used, and free space across drives with readable capacity. With only one drive connected, DiskArc hides the total and shrinks the widget. When a second drive connects, DiskArc restores your previous setting. Use **Appearance → Drives in Total** to choose which drives count. Every connected drive still has its own gauge. Shared APFS containers count once in the total when any selected drive contributes them.
 - **Accent colors.** Follow the macOS accent, pick a swatch from the current wallpaper, or set an exact color with a hex value. The widget mark follows the selected accent.
 
 ## Use DiskArc

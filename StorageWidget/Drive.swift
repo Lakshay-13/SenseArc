@@ -94,6 +94,8 @@ enum GaugeStyle: String, CaseIterable {
 }
 
 struct WidgetDisplay: Equatable {
+    static let minimumCombinedDriveCount = 2
+
     var gaugeStyle: GaugeStyle = .bar
     var showsCombinedStorage = false
     var showsPercentages = false
@@ -117,7 +119,7 @@ struct WidgetGrid {
         columns = count == 4 ? 2 : min(count, 3)
         rows = (count + columns - 1) / columns
         driveHeight = display.gaugeStyle == .bar ? 114 : 160
-        showsSummary = display.showsCombinedStorage && driveCount > 0
+        showsSummary = display.showsCombinedStorage && driveCount >= WidgetDisplay.minimumCombinedDriveCount
     }
 
     var width: CGFloat {

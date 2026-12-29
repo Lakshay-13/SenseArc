@@ -61,6 +61,21 @@ final class StorageWidgetTests: XCTestCase {
         XCTAssertFalse(WidgetGrid(driveCount: 0, display: WidgetDisplay(showsCombinedStorage: true)).showsSummary)
     }
 
+    func testCombinedStorageHidesWithOneDriveAndReturnsWithTwo() {
+        for style in GaugeStyle.allCases {
+            let enabled = WidgetDisplay(gaugeStyle: style, showsCombinedStorage: true)
+            let disabled = WidgetDisplay(gaugeStyle: style)
+            let single = WidgetGrid(driveCount: 1, display: enabled)
+            XCTAssertFalse(single.showsSummary)
+            XCTAssertEqual(single.height, WidgetGrid(driveCount: 1, display: disabled).height)
+
+            let pair = WidgetGrid(driveCount: 2, display: enabled)
+            XCTAssertTrue(pair.showsSummary)
+            XCTAssertEqual(pair.height - single.height, WidgetGrid.summaryHeight + WidgetGrid.spacing)
+            XCTAssertFalse(WidgetGrid(driveCount: 2, display: disabled).showsSummary)
+        }
+    }
+
     func testCombinedStorageDeduplicatesAPFSAndTracksUnavailableDrives() throws {
         let shared = StoragePool(id: .apfs("disk3"), space: DriveSpace(total: 100, free: 40))
         let separate = StoragePool(id: .filesystem("disk5s1"), space: DriveSpace(total: 50, free: 10))

@@ -64,7 +64,8 @@ struct AppearanceView: View {
     }
 
     private var displayOptions: some View {
-        VStack(alignment: .leading, spacing: 10) {
+        let canCombine = drives.count >= WidgetDisplay.minimumCombinedDriveCount
+        return VStack(alignment: .leading, spacing: 10) {
             Text("Display")
                 .font(.system(size: 18, weight: .semibold))
                 .accessibilityAddTraits(.isHeader)
@@ -79,7 +80,8 @@ struct AppearanceView: View {
             .accessibilityIdentifier("gauge-style")
 
             HStack(spacing: 16) {
-                Toggle("Combined storage", isOn: $appearance.display.showsCombinedStorage)
+                Toggle("Combined storage", isOn: canCombine ? $appearance.display.showsCombinedStorage : .constant(false))
+                    .disabled(!canCombine)
                     .accessibilityIdentifier("show-combined-storage")
                 Toggle("Show percentages", isOn: $appearance.display.showsPercentages)
                     .accessibilityIdentifier("show-percentages")
@@ -88,14 +90,18 @@ struct AppearanceView: View {
 
             HStack(spacing: 10) {
                 Button("Drives in Total…") { showsDriveSelection.toggle() }
-                    .disabled(drives.isEmpty)
+                    .disabled(!canCombine)
                     .accessibilityIdentifier("choose-total-drives")
                     .popover(isPresented: $showsDriveSelection, arrowEdge: .bottom) {
                         driveSelection
                     }
-                if !drives.isEmpty {
+                if canCombine {
                     let included = drives.lazy.filter { !$0.isExcluded(by: appearance.display.excludedDriveIDs) }.count
                     Text("\(included) of \(drives.count) included")
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                } else {
+                    Text("Requires at least two drives")
                         .font(.caption)
                         .foregroundStyle(.secondary)
                 }
