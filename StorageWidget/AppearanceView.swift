@@ -32,7 +32,9 @@ struct AppearanceView: View {
             }
         }
         .padding(22)
-        .frame(width: Self.windowSize.width, height: Self.windowSize.height, alignment: .topLeading)
+        .frame(width: Self.windowSize.width, height: fans.showingControls ? nil : Self.windowSize.height,
+               alignment: .topLeading)
+        .fixedSize(horizontal: false, vertical: true)
         .onAppear { hex = appearance.customColor.hex }
         .onChange(of: appearance.customColor) { _, color in hex = color.hex }
     }

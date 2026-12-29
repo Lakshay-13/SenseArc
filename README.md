@@ -48,7 +48,7 @@ DiskArc starts with fan control off. Choose **Fan Control…** in the menu bar o
 | Mode | Requested speed | Maximum duration |
 | --- | --- | --- |
 | Test | 2,900 RPM for both fans, with a 100 RPM margin | 10 seconds |
-| Boost | 3,000 RPM for both fans | 5 minutes |
+| Boost | 5,000 RPM for both fans | 5 minutes |
 | Manual | 1,500–3,000 RPM per fan | 15 minutes |
 | Curve | 1,800–3,000 RPM based on the warmer of CPU and GPU, with adjustable temperature endpoints | 15 minutes |
 
@@ -56,7 +56,9 @@ Choose **Return Fans to macOS** in the menu or settings to end a session early. 
 
 If a fan is still in manual mode after a session, use **Restore Automatic Control…**. This action requires administrator approval and releases both manual fans without setting a speed. It can also release another app’s manual settings, so quit other fan controllers first.
 
-Fan settings are requests. Actual speeds fluctuate and macOS can go above 3,000 RPM when it has control. A manual session temporarily replaces the system targets. DiskArc refuses settings below the current speeds, system targets or reported minimums at startup. The curve keeps that initial floor. DiskArc does not change firmware limits or enable the diagnostic override. Some Macs will reject requests.
+Boost is available only if both fans support 5,000 RPM. Each session requires approval. The five-minute timer applies to Boost itself. Manual and Curve stay capped at 3,000 RPM, and Test releases control if either fan reaches 3,000 RPM.
+
+Fan settings are requests. Actual speeds fluctuate and macOS sets its own targets when it has control. A manual session temporarily replaces the system targets. DiskArc refuses settings below the current speeds, system targets or reported minimums at startup. The curve keeps that initial floor. DiskArc does not change firmware limits or enable the diagnostic override. Some Macs will reject requests.
 
 The helper checks both fan modes, targets and measured speeds. It releases its fans if the system takes over, required telemetry is missing, thermal pressure rises above nominal or a temperature reaches a conservative cutoff (CPU 95°C, GPU 88°C, PMIC 90°C, battery 43°C, SSD 70°C). These are application policies. The helper reads back automatic mode after a session, and the watchdog attempts the same if the helper fails. If automatic control cannot be verified, check the fan panel and restart the Mac if necessary. Avoid running multiple fan controllers together.
 

@@ -232,7 +232,8 @@ extension SMCReader: FanWriter {
     }
 
     func setTarget(_ rpm: Int, fan: Int) -> Bool {
-        guard geteuid() == 0, (0...1).contains(fan), (1500...FanPlan.limit).contains(rpm),
+        guard geteuid() == 0, (0...1).contains(fan),
+              FanPlan.adjustableRPM.contains(rpm) || rpm == FanPlan.boostRPM,
               mode(fan) == 1, let low = value("F\(fan)Mn"), let high = value("F\(fan)Mx"),
               low <= Double(rpm), Double(rpm) <= high else { return false }
         let key = "F\(fan)Tg"

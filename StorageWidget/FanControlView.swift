@@ -36,10 +36,8 @@ struct FanControlView: View {
 
             Group {
                 switch fans.plan.mode {
-                case .boost:
-                    Text("Request 3,000 RPM on both fans for five minutes, then return control to macOS.")
-                case .check:
-                    Text("Request 2,900 RPM for 10 seconds, leaving room for speed fluctuations. Verify automatic control afterward.")
+                case .boost, .check:
+                    EmptyView()
                 case .manual:
                     VStack(spacing: 6) {
                         slider("Fan 1", $fans.plan.first, 1500...3000, step: 50, unit: "RPM")
@@ -54,18 +52,17 @@ struct FanControlView: View {
                 }
             }
             .disabled(fans.busy)
-            .frame(maxWidth: .infinity, minHeight: 78, alignment: .leading)
+            .frame(maxWidth: .infinity, alignment: .leading)
             Divider()
-            Text("Sessions require admin approval and last up to \(fans.plan.duration == 10 ? "10 seconds" : "\(fans.plan.duration / 60) minutes"). Heat, missing readings, sleep or quitting will end the session.")
-                .font(.callout).foregroundStyle(.secondary)
-                .fixedSize(horizontal: false, vertical: true)
-            Spacer(minLength: 0)
-            Text(fans.busy || fans.message == FanStop.restoreFailed.message
-                 ? fans.message : (fans.blocked?.message ?? fans.message))
-                .font(.callout)
-                .foregroundStyle(fans.message == FanStop.restoreFailed.message ? Color.red : .secondary)
-                .fixedSize(horizontal: false, vertical: true)
-                .accessibilityIdentifier("fan-message")
+            let message = fans.busy || fans.message == FanStop.restoreFailed.message
+                ? fans.message : (fans.blocked?.message ?? fans.message)
+            if !message.isEmpty {
+                Text(message)
+                    .font(.callout)
+                    .foregroundStyle(fans.message == FanStop.restoreFailed.message ? Color.red : .secondary)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .accessibilityIdentifier("fan-message")
+            }
             if fans.busy {
                 Button("Return Fans to macOS") { fans.stop() }
                     .accessibilityIdentifier("fan-stop")
@@ -73,10 +70,16 @@ struct FanControlView: View {
                 Button("Restore Automatic Control…") { fans.start(releaseOnly: true) }
                     .accessibilityIdentifier("fan-recover")
             } else {
-                Button("Start \(fans.plan.mode.title)…") { fans.start() }
-                    .disabled(fans.blocked != nil)
-                    .buttonStyle(.borderedProminent)
-                    .accessibilityIdentifier("fan-start")
+                HStack {
+                    Button("Start \(fans.plan.mode.title)…") { fans.start() }
+                        .disabled(fans.blocked != nil)
+                        .buttonStyle(.borderedProminent)
+                        .accessibilityIdentifier("fan-start")
+                    Spacer()
+                    Text(sessionSummary)
+                        .font(.callout).monospacedDigit().foregroundStyle(.secondary)
+                        .accessibilityIdentifier("fan-summary")
+                }
             }
         }
         .controlSize(.regular)
@@ -85,6 +88,15 @@ struct FanControlView: View {
                 await fans.refresh()
                 try? await Task.sleep(for: .seconds(1))
             }
+        }
+    }
+
+    private var sessionSummary: String {
+        let plan = fans.plan
+        let time = plan.duration < 60 ? "\(plan.duration) sec" : "\(plan.duration / 60) min"
+        switch plan.mode {
+        case .boost, .check: return "\(plan.allowedRPM.upperBound.formatted()) RPM · \(time)"
+        case .manual, .curve: return time
         }
     }
 

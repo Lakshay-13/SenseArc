@@ -29,7 +29,7 @@ enum FanAuthorization {
         let numbers = releaseOnly ? "release" : plan.arguments.map(String.init).joined(separator: " ")
         let prompt = releaseOnly
             ? "DiskArc wants to release manual fan settings and restore macOS automatic control."
-            : "DiskArc wants to run a temporary fan session (up to 3,000 RPM)."
+            : "DiskArc wants to start \(plan.mode.title) (up to \(plan.allowedRPM.upperBound) RPM)."
         // The path is fixed. Interpolations are a digest, a UUID and integers only.
         let command = """
         set -eu
