@@ -10,7 +10,6 @@ struct FanCurve: Equatable, Sendable {
     static let temperatures = 40...90
     static let pointCount = 2...8
     static let spacing = 2
-    static let rpmStep = 50
     private(set) var points: [Point]
 
     init() {
@@ -29,7 +28,7 @@ struct FanCurve: Equatable, Sendable {
         for i in stride(from: 0, to: arguments.count, by: 2) {
             let point = Point(temperature: arguments[i], rpm: arguments[i + 1])
             guard Self.temperatures.contains(point.temperature), FanPlan.adjustableRPM.contains(point.rpm),
-                  point.rpm.isMultiple(of: Self.rpmStep) else { return nil }
+                  point.rpm.isMultiple(of: FanPlan.rpmStep) else { return nil }
             if let last = points.last {
                 guard point.temperature >= last.temperature + Self.spacing, point.rpm >= last.rpm else { return nil }
             }
@@ -43,7 +42,7 @@ struct FanCurve: Equatable, Sendable {
         for (left, right) in zip(points, points.dropFirst()) where temperature <= Double(right.temperature) {
             let fraction = (temperature - Double(left.temperature)) / Double(right.temperature - left.temperature)
             let value = Double(left.rpm) + fraction * Double(right.rpm - left.rpm)
-            return Int((value / Double(Self.rpmStep)).rounded()) * Self.rpmStep
+            return Int((value / Double(FanPlan.rpmStep)).rounded()) * FanPlan.rpmStep
         }
         return points[points.count - 1].rpm
     }
@@ -65,7 +64,7 @@ struct FanCurve: Equatable, Sendable {
         let x = temperatureRange(at: i)
         let y = rpmRange(at: i)
         let speed = min(y.upperBound, max(y.lowerBound, rpm))
-        let snapped = (speed + Self.rpmStep / 2) / Self.rpmStep * Self.rpmStep
+        let snapped = (speed + FanPlan.rpmStep / 2) / FanPlan.rpmStep * FanPlan.rpmStep
         points[i] = Point(temperature: min(x.upperBound, max(x.lowerBound, temperature)), rpm: snapped)
     }
 

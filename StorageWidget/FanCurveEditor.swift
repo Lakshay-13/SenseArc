@@ -97,7 +97,7 @@ struct FanCurveEditor: View {
                 .accessibilityIdentifier("curve-temperature")
                 Stepper(value: Binding(get: { point.rpm }, set: {
                     curve.move(index, temperature: point.temperature, rpm: $0)
-                }), in: curve.rpmRange(at: index), step: FanCurve.rpmStep) {
+                }), in: curve.rpmRange(at: index), step: FanPlan.rpmStep) {
                     Text("\(point.rpm) RPM")
                 }
                 .accessibilityLabel("Point speed")

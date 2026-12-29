@@ -67,8 +67,8 @@ struct FanControlView: View {
                     EmptyView()
                 case .manual:
                     VStack(spacing: 6) {
-                        slider("Fan 1", $fans.plan.first, 1500...3000, step: 50, unit: "RPM")
-                        slider("Fan 2", $fans.plan.second, 1500...3000, step: 50, unit: "RPM")
+                        rpmSlider("Fan 1", $fans.plan.first)
+                        rpmSlider("Fan 2", $fans.plan.second)
                     }
                 case .curve:
                     FanCurveEditor(curve: $fans.plan.curve, temperature: processorTemperature)
@@ -76,6 +76,11 @@ struct FanControlView: View {
             }
             .disabled(fans.configuring || (fans.busy && !fans.enabled))
             .frame(maxWidth: .infinity, alignment: .leading)
+            if let minimumHint {
+                Text(minimumHint)
+                    .font(.caption).monospacedDigit().foregroundStyle(.secondary)
+                    .accessibilityIdentifier("fan-minimums")
+            }
             let message = fans.busy || fans.configuring || !fans.helperReady || fans.message == FanStop.restoreFailed.message
                 ? fans.message : (fans.blocked?.message ?? fans.message)
             if !message.isEmpty {
@@ -127,14 +132,23 @@ struct FanControlView: View {
         return nil
     }
 
-    private func slider(_ label: String, _ value: Binding<Int>, _ range: ClosedRange<Double>,
-                        step: Double, unit: String) -> some View {
-        HStack {
+    private var minimumHint: String? {
+        guard let snapshot = fans.snapshot, fans.plan.mode != .boost else { return nil }
+        let minimums = snapshot.fans.map(\.minimumRPM)
+        let low = fans.plan.targets(at: Double(FanCurve.temperatures.lowerBound))
+        guard zip(low, minimums).contains(where: { $0 < $1 }) else { return nil }
+        return "Minimum RPM on this Mac · Fan 1 \(minimums[0].formatted()) · Fan 2 \(minimums[1].formatted())"
+    }
+
+    private func rpmSlider(_ label: String, _ value: Binding<Int>) -> some View {
+        let range = FanPlan.adjustableRPM
+        return HStack {
             Text(label).frame(width: 74, alignment: .leading)
             Slider(value: Binding(get: { Double(value.wrappedValue) },
-                                  set: { value.wrappedValue = Int($0.rounded()) }), in: range, step: step)
+                                  set: { value.wrappedValue = Int($0.rounded()) }),
+                   in: Double(range.lowerBound)...Double(range.upperBound), step: Double(FanPlan.rpmStep))
                 .accessibilityLabel(label)
-            Text("\(value.wrappedValue) \(unit)").monospacedDigit().frame(width: 80, alignment: .trailing)
+            Text("\(value.wrappedValue) RPM").monospacedDigit().frame(width: 80, alignment: .trailing)
         }
     }
 }

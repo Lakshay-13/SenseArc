@@ -83,10 +83,12 @@ The app uses undocumented hardware interfaces. See the [SMC protocol notes](http
 | Mode | Target | Duration |
 | --- | --- | --- |
 | Boost | 5,000 RPM on both fans, if both support it | No timer |
-| Manual | 1,500–3,000 RPM per fan | Up to 15 minutes |
-| Curve | 1,500–3,000 RPM based on the warmer of CPU and GPU | No timer |
+| Manual | 1,000–4,000 RPM per fan | Up to 15 minutes |
+| Curve | 1,000–4,000 RPM based on the warmer of CPU and GPU | No timer |
 
-While control is on, changes to Manual speeds or curve points apply live. Each fan keeps its starting speed and system target as a minimum. Editing Manual leaves its 15-minute deadline unchanged. With control off, you can preview settings without changing the fans.
+Manual and Curve use 50 RPM steps. If a setting falls below a fan’s hardware minimum, SenseArc shows the minimums for your Mac and raises that fan’s target to its minimum. Each fan also keeps its starting speed and system target as a floor.
+
+While control is on, changes to Manual speeds or curve points apply live. Editing Manual leaves its 15-minute deadline unchanged. With control off, you can preview settings without changing the fans.
 
 **SenseArc has no temperature or thermal pressure cutoff.** Manual and Boost keep their targets as temperatures rise. Above the last curve point, Curve holds that point’s speed. A low setting may provide too little cooling under load. Turn off **Fan control** to restore automatic cooling.
 

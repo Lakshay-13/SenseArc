@@ -14,7 +14,8 @@ struct FanPlan: Equatable, Sendable {
         }
     }
 
-    static let adjustableRPM = 1500...3000
+    static let adjustableRPM = 1000...4000
+    static let rpmStep = 50
     static let boostRPM = 5000
     var mode: Mode = .boost
     var first = 2500
@@ -79,6 +80,9 @@ struct FanSample: Sendable {
     let maximum: Double
     let actual: Double
     let target: Double
+
+    var minimumRPM: Int { Int(minimum.rounded(.up)) }
+    var startingRPM: Int { Int(max(actual, target, minimum).rounded(.up)) }
 
     var valid: Bool {
         (500...3000).contains(minimum) && (3000...15000).contains(maximum)
@@ -146,7 +150,17 @@ struct FanSession {
         guard FanPlan(arguments: plan.arguments) != nil else { throw FanStop.unsupported }
         try snapshot.validate()
         guard snapshot.fans.allSatisfy({ $0.mode == 0 }) else { throw FanStop.busy }
-        let targets = plan.targets(at: snapshot.hottestProcessor)
+        let requested = plan.targets(at: snapshot.hottestProcessor)
+        let targets = zip(snapshot.fans, requested).map { fan, rpm in
+            let target = max(fan.minimumRPM, rpm)
+            // At the hardware minimum the tachometer can read a few RPM high.
+            // Keep that measured speed without overriding a higher system target.
+            if target == fan.minimumRPM, fan.target <= Double(target),
+               fan.startingRPM - target <= FanPlan.rpmStep {
+                return fan.startingRPM
+            }
+            return target
+        }
         for (fan, rpm) in zip(snapshot.fans, targets) {
             guard (fan.minimum...fan.maximum).contains(Double(rpm)), plan.allowedRPM.contains(rpm) else {
                 throw FanStop.unsupported
@@ -169,7 +183,7 @@ struct FanSession {
         if owned.isEmpty {
             guard !switching else { throw FanStop.switching }
             _ = try preflight(snapshot)
-            baseline = snapshot.fans.map { Int(max($0.actual, $0.target, $0.minimum).rounded(.up)) }
+            baseline = snapshot.fans.map(\.startingRPM)
             for i in requested.indices {
                 guard writer.mode(i) == 0 else { throw FanStop.changed }
                 owned.insert(i)
