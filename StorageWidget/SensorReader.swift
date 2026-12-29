@@ -91,10 +91,14 @@ actor SensorReader {
     }
 }
 
-// Read-only AppleSMC user client. Its undocumented 80-byte packet has fixed offsets.
-// Keep the command set limited to reads and tolerate unavailable keys or formats.
+// The widget only reads AppleSMC. Only the separate, short-lived fan tool can write.
 final class SMCReader {
-    private enum Command: UInt8 { case read = 5, keyAtIndex = 8, info = 9 }
+    private enum Command: UInt8 {
+        case read = 5, keyAtIndex = 8, info = 9
+        #if FAN_HELPER
+        case write = 6
+        #endif
+    }
     private var connection: io_connect_t = 0
 
     init?() {
@@ -108,7 +112,7 @@ final class SMCReader {
         if connection != 0 { IOServiceClose(connection) }
     }
 
-    private func request(_ command: Command, key: String = "", size: UInt8 = 0, index: UInt32 = 0) -> [UInt8]? {
+    private func request(_ command: Command, key: String = "", size: UInt8 = 0, index: UInt32 = 0, payload: [UInt8] = []) -> [UInt8]? {
         var input = [UInt8](repeating: 0, count: 80)
         var output = input
         if command != .keyAtIndex {
@@ -117,11 +121,23 @@ final class SMCReader {
         }
         input[28] = size
         input[42] = command.rawValue
+        #if FAN_HELPER
+        if command == .write {
+            guard payload.count == Int(size), size == 1 || size == 4 else { return nil }
+            input.replaceSubrange(48..<(48 + payload.count), with: payload)
+        }
+        #endif
         input.withUnsafeMutableBytes { $0.storeBytes(of: index.littleEndian, toByteOffset: 44, as: UInt32.self) }
         var length = output.count
         let result = IOConnectCallStructMethod(connection, 2, &input, input.count, &output, &length)
         guard result == KERN_SUCCESS, length == output.count, output[40] == 0 else { return nil }
         return output
+    }
+
+    func supportsFanKey(_ key: String, type: String, size: UInt8) -> Bool {
+        guard let info = request(.info, key: key), info[28] == size,
+              info[29...31].allSatisfy({ $0 == 0 }), info[36] & 0x40 != 0 else { return false }
+        return String(decoding: info[32..<36].reversed(), as: UTF8.self) == type
     }
 
     func value(_ key: String) -> Double? {
@@ -205,3 +221,24 @@ private struct HIDTemperatureReader {
         }.max()
     }
 }
+
+#if FAN_HELPER
+extension SMCReader: FanWriter {
+    func setManual(_ enabled: Bool, fan: Int) -> Bool {
+        guard geteuid() == 0, (0...1).contains(fan) else { return false }
+        let key = "F\(fan)Md"
+        guard supportsFanKey(key, type: "ui8 ", size: 1) else { return false }
+        return request(.write, key: key, size: 1, payload: [enabled ? 1 : 0]) != nil
+    }
+
+    func setTarget(_ rpm: Int, fan: Int) -> Bool {
+        guard geteuid() == 0, (0...1).contains(fan), (1500...FanPlan.limit).contains(rpm),
+              mode(fan) == 1, let low = value("F\(fan)Mn"), let high = value("F\(fan)Mx"),
+              low <= Double(rpm), Double(rpm) <= high else { return false }
+        let key = "F\(fan)Tg"
+        guard supportsFanKey(key, type: "flt ", size: 4) else { return false }
+        let bytes = withUnsafeBytes(of: Float(rpm).bitPattern.littleEndian) { Array($0) }
+        return request(.write, key: key, size: 4, payload: bytes) != nil
+    }
+}
+#endif

@@ -1,10 +1,11 @@
 import SwiftUI
 
 struct AppearanceView: View {
-    static let windowSize = CGSize(width: 382, height: 388)
+    static let windowSize = CGSize(width: 394, height: 444)
 
     @ObservedObject var appearance: AppearanceStore
     @ObservedObject var storage: StorageMonitor
+    @ObservedObject var fans: FanController
     let widgetScreen: () -> NSScreen?
     let chooseWallpaperFile: () -> Void
 
@@ -13,7 +14,30 @@ struct AppearanceView: View {
 
     private var drives: [Drive] { storage.reading.drives }
 
+    private var visibleDrives: [Drive] { appearance.display.visibleDrives(drives) }
+    private var sensorsOnly: Bool { WidgetGrid(drives: drives, display: appearance.display).sensorsOnly }
+
     var body: some View {
+        VStack(alignment: .leading, spacing: 16) {
+            Picker("Settings", selection: $fans.showingControls) {
+                Text("Widget").tag(false)
+                Text("Fan control").tag(true)
+            }
+            .pickerStyle(.segmented)
+            .labelsHidden()
+            if fans.showingControls {
+                FanControlView(fans: fans)
+            } else {
+                widgetSettings
+            }
+        }
+        .padding(22)
+        .frame(width: Self.windowSize.width, height: Self.windowSize.height, alignment: .topLeading)
+        .onAppear { hex = appearance.customColor.hex }
+        .onChange(of: appearance.customColor) { _, color in hex = color.hex }
+    }
+
+    private var widgetSettings: some View {
         VStack(alignment: .leading, spacing: 14) {
             displayOptions
             Divider()
@@ -57,18 +81,23 @@ struct AppearanceView: View {
             }
             .accessibilityElement(children: .contain)
         }
-        .padding(22)
-        .frame(width: Self.windowSize.width, height: Self.windowSize.height, alignment: .topLeading)
-        .onAppear { hex = appearance.customColor.hex }
-        .onChange(of: appearance.customColor) { _, color in hex = color.hex }
     }
 
     private var displayOptions: some View {
-        let canCombine = drives.count >= WidgetDisplay.minimumCombinedDriveCount
+        let canCombine = visibleDrives.count >= WidgetDisplay.minimumCombinedDriveCount
         return VStack(alignment: .leading, spacing: 10) {
             Text("Display")
                 .font(.system(size: 18, weight: .semibold))
                 .accessibilityAddTraits(.isHeader)
+
+            HStack(spacing: 16) {
+                Toggle("Show drives", isOn: $appearance.display.showsDrives)
+                    .accessibilityIdentifier("show-drives")
+                Toggle("Fans and temperatures", isOn: sensorsOnly ? .constant(true) : $appearance.display.showsSensors)
+                    .disabled(sensorsOnly)
+                    .accessibilityIdentifier("show-sensors")
+            }
+            .toggleStyle(.checkbox)
 
             Picker("Gauge style", selection: $appearance.display.gaugeStyle) {
                 ForEach(GaugeStyle.allCases, id: \.self) { style in
@@ -77,6 +106,7 @@ struct AppearanceView: View {
             }
             .pickerStyle(.segmented)
             .labelsHidden()
+            .disabled(sensorsOnly)
             .accessibilityIdentifier("gauge-style")
 
             HStack(spacing: 16) {
@@ -84,70 +114,74 @@ struct AppearanceView: View {
                     .disabled(!canCombine)
                     .accessibilityIdentifier("show-combined-storage")
                 Toggle("Show percentages", isOn: $appearance.display.showsPercentages)
+                    .disabled(sensorsOnly)
                     .accessibilityIdentifier("show-percentages")
             }
             .toggleStyle(.checkbox)
 
             HStack(spacing: 10) {
-                Button("Drives in Total…") { showsDriveSelection.toggle() }
-                    .disabled(!canCombine)
+                Button("Choose drives…") { showsDriveSelection.toggle() }
+                    .disabled(drives.isEmpty || !appearance.display.showsDrives)
                     .accessibilityIdentifier("choose-total-drives")
                     .popover(isPresented: $showsDriveSelection, arrowEdge: .bottom) {
                         driveSelection
                     }
-                if canCombine {
-                    let included = drives.lazy.filter { !$0.isExcluded(by: appearance.display.excludedDriveIDs) }.count
-                    Text("\(included) of \(drives.count) included")
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
-                } else {
-                    Text("Requires at least two drives")
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
-                }
+                Text(sensorsOnly ? "Sensors only" : "\(visibleDrives.count) of \(drives.count) drives shown")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
             }
-
-            Toggle("Show fans and temperatures", isOn: $appearance.display.showsSensors)
-                .toggleStyle(.checkbox)
-                .accessibilityIdentifier("show-sensors")
         }
     }
 
     private var driveSelection: some View {
-        let rowHeight: CGFloat = 34
-        return VStack(alignment: .leading, spacing: 6) {
-            Text("Include in combined storage")
-                .font(.headline)
-                .accessibilityAddTraits(.isHeader)
-            if drives.isEmpty {
-                Text("No drives connected").foregroundStyle(.secondary)
-            } else {
-                ScrollView {
-                    VStack(alignment: .leading, spacing: 0) {
-                        ForEach(drives) { drive in
-                            Toggle(isOn: Binding(
-                                get: { !drive.isExcluded(by: appearance.display.excludedDriveIDs) },
-                                set: { appearance.includeInCombinedStorage($0, drive: drive) }
-                            )) {
-                                VStack(alignment: .leading, spacing: 1) {
-                                    Text(drive.name).lineLimit(1)
-                                    Text(driveDetails(drive))
-                                        .font(.caption)
-                                        .foregroundStyle(.secondary)
-                                }
+        VStack(alignment: .leading, spacing: 6) {
+            HStack {
+                Text("Drives")
+                Spacer()
+                Text("Show").frame(width: 50)
+                Text("Total").frame(width: 50)
+            }
+            .font(.headline)
+            Divider()
+            ScrollView {
+                VStack(spacing: 0) {
+                    ForEach(drives) { drive in
+                        let shown = !drive.isExcluded(by: appearance.display.hiddenDriveIDs)
+                        HStack {
+                            VStack(alignment: .leading, spacing: 1) {
+                                Text(drive.name).lineLimit(1)
+                                Text(driveDetails(drive)).font(.caption).foregroundStyle(.secondary)
                             }
-                            .toggleStyle(.checkbox)
-                            .disabled(drive.preferenceID == nil)
+                            Spacer()
+                            Toggle("Show \(drive.name)", isOn: Binding(
+                                get: { !drive.isExcluded(by: appearance.display.hiddenDriveIDs) },
+                                set: { appearance.showDrive($0, drive: drive) }
+                            ))
+                            .frame(width: 50)
+                            .accessibilityIdentifier("show-drive-\(drive.id)")
+                            Toggle("Include \(drive.name) in total", isOn: Binding(
+                                get: { shown && !drive.isExcluded(by: appearance.display.excludedDriveIDs) },
+                                set: { appearance.includeInCombinedStorage($0, drive: drive) }
+                            ))
+                            .disabled(!shown)
+                            .frame(width: 50)
                             .accessibilityIdentifier("include-drive-\(drive.id)")
-                            .frame(maxWidth: .infinity, minHeight: rowHeight, alignment: .leading)
                         }
+                        .frame(height: 38)
+                        .disabled(drive.preferenceID == nil)
+                        .toggleStyle(.checkbox)
+                        .labelsHidden()
                     }
                 }
-                .frame(height: rowHeight * CGFloat(min(drives.count, 6)))
             }
+            .frame(height: 38 * CGFloat(min(drives.count, 6)))
+            Text("Hidden drives stay mounted and are left out of the total.")
+                .font(.caption)
+                .foregroundStyle(.secondary)
+                .fixedSize(horizontal: false, vertical: true)
         }
         .padding(14)
-        .frame(width: 264)
+        .frame(width: 322)
     }
 
     private func driveDetails(_ drive: Drive) -> String {

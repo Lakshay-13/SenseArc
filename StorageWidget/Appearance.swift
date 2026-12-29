@@ -69,12 +69,12 @@ final class AppearanceStore: ObservableObject {
             defaults.set(display.showsCombinedStorage, forKey: "showsCombinedStorage")
             defaults.set(display.showsPercentages, forKey: "showsPercentages")
             defaults.set(display.showsSensors, forKey: "showsSensors")
+            defaults.set(display.showsDrives, forKey: "showsDrives")
+            if display.hiddenDriveIDs != oldValue.hiddenDriveIDs {
+                saveIDs(display.hiddenDriveIDs, key: "hiddenDriveUUIDs")
+            }
             if display.excludedDriveIDs != oldValue.excludedDriveIDs {
-                let uuids = display.excludedDriveIDs.compactMap { id -> String? in
-                    if case .uuid(let value) = id { return value.uuidString }
-                    return nil
-                }
-                defaults.set(uuids.sorted(), forKey: "excludedDriveUUIDs")
+                saveIDs(display.excludedDriveIDs, key: "excludedDriveUUIDs")
             }
         }
     }
@@ -92,20 +92,36 @@ final class AppearanceStore: ObservableObject {
         self.defaults = defaults
         source = defaults.string(forKey: "colorSource").flatMap(ColorSource.init(rawValue:)) ?? .theme
         customColor = defaults.string(forKey: "customColor").flatMap(RGBColor.init(hex:)) ?? RGBColor(0x5BBAD4)
-        let excludedDriveIDs = (defaults.stringArray(forKey: "excludedDriveUUIDs") ?? [])
-            .compactMap(UUID.init(uuidString:))
-            .map(Drive.PreferenceID.uuid)
+        func storedIDs(_ key: String) -> Set<Drive.PreferenceID> {
+            Set((defaults.stringArray(forKey: key) ?? []).compactMap(UUID.init(uuidString:)).map(Drive.PreferenceID.uuid))
+        }
         display = WidgetDisplay(
             gaugeStyle: defaults.string(forKey: "gaugeStyle").flatMap(GaugeStyle.init(rawValue:)) ?? .bar,
             showsCombinedStorage: defaults.bool(forKey: "showsCombinedStorage"),
             showsPercentages: defaults.bool(forKey: "showsPercentages"),
             showsSensors: defaults.bool(forKey: "showsSensors"),
-            excludedDriveIDs: Set(excludedDriveIDs)
+            excludedDriveIDs: storedIDs("excludedDriveUUIDs"),
+            showsDrives: defaults.object(forKey: "showsDrives") as? Bool ?? true,
+            hiddenDriveIDs: storedIDs("hiddenDriveUUIDs")
         )
         wallpaperIndex = defaults.integer(forKey: "wallpaperIndex")
     }
 
     static var systemAccent: RGBColor { RGBColor(color: .controlAccentColor) ?? RGBColor(0x007AFF) }
+
+    private func saveIDs(_ ids: Set<Drive.PreferenceID>, key: String) {
+        let uuids = ids.compactMap { id -> String? in
+            if case .uuid(let value) = id { return value.uuidString }
+            return nil
+        }
+        defaults.set(uuids.sorted(), forKey: key)
+    }
+
+    func showDrive(_ visible: Bool, drive: Drive) {
+        guard let id = drive.preferenceID else { return }
+        if visible { display.hiddenDriveIDs.remove(id) }
+        else { display.hiddenDriveIDs.insert(id) }
+    }
 
     var selectedWallpaperColor: RGBColor? {
         palette.indices.contains(wallpaperIndex) ? palette[wallpaperIndex] : palette.first

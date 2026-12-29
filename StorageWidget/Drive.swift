@@ -101,6 +101,12 @@ struct WidgetDisplay: Equatable {
     var showsPercentages = false
     var showsSensors = false
     var excludedDriveIDs: Set<Drive.PreferenceID> = []
+    var showsDrives = true
+    var hiddenDriveIDs: Set<Drive.PreferenceID> = []
+
+    func visibleDrives(_ drives: [Drive]) -> [Drive] {
+        showsDrives ? drives.filter { !$0.isExcluded(by: hiddenDriveIDs) } : []
+    }
 }
 
 struct WidgetGrid {
@@ -119,16 +125,26 @@ struct WidgetGrid {
     let showsSummary: Bool
     let sensorsBesideDrive: Bool
     let showsSensorStrip: Bool
+    let sensorsOnly: Bool
+    var hasSensors: Bool { sensorsOnly || sensorsBesideDrive || showsSensorStrip }
 
-    init(driveCount: Int, display: WidgetDisplay = WidgetDisplay()) {
+    init(drives: [Drive], display: WidgetDisplay) {
+        let visible = display.visibleDrives(drives)
+        self.init(driveCount: visible.count, display: display,
+                  allHidden: !drives.isEmpty && visible.isEmpty)
+    }
+
+    init(driveCount: Int, display: WidgetDisplay = WidgetDisplay(), allHidden: Bool = false) {
+        sensorsOnly = !display.showsDrives || allHidden
+        let driveCount = sensorsOnly ? 0 : driveCount
         let count = max(driveCount, 1)
         columns = count == 4 ? 2 : min(count, 3)
         rows = (count + columns - 1) / columns
         showsSummary = display.showsCombinedStorage && driveCount >= WidgetDisplay.minimumCombinedDriveCount
-        sensorsBesideDrive = display.showsSensors && count == 1
+        sensorsBesideDrive = !sensorsOnly && display.showsSensors && count == 1
         showsSensorStrip = display.showsSensors && count > 1
         let gaugeHeight: CGFloat = display.gaugeStyle == .bar ? 114 : 160
-        driveHeight = sensorsBesideDrive ? max(gaugeHeight, Self.sensorColumnMinHeight) : gaugeHeight
+        driveHeight = sensorsOnly ? 160 : (sensorsBesideDrive ? max(gaugeHeight, Self.sensorColumnMinHeight) : gaugeHeight)
     }
 
     var width: CGFloat {

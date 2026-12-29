@@ -34,6 +34,7 @@ struct SensorView: View {
     let accent: Color
     let compact: Bool
     var isStrip = false
+    var standalone = false
 
     var body: some View {
         Group {
@@ -62,10 +63,10 @@ struct SensorView: View {
                         ForEach(ThermalSource.allCases, id: \.self) { temperature($0) }
                     }
                 }
-                .padding(.leading, 6)
+                .padding(.leading, standalone ? 0 : 6)
                 .frame(maxHeight: .infinity)
                 .overlay(alignment: .leading) {
-                    Divider().offset(x: -WidgetGrid.spacing / 2)
+                    if !standalone { Divider().offset(x: -WidgetGrid.spacing / 2) }
                 }
             }
         }

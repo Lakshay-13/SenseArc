@@ -8,6 +8,7 @@ import UniformTypeIdentifiers
 final class StorageWidgetApp: NSObject, NSApplicationDelegate, NSOpenSavePanelDelegate, NSMenuDelegate {
     private let storage = StorageMonitor()
     private let sensors = SensorMonitor()
+    private let fans = FanController()
     private let appearance = AppearanceStore()
     private let loginItem = LoginItem()
     private var desktop: DesktopPanel!
@@ -38,9 +39,12 @@ final class StorageWidgetApp: NSObject, NSApplicationDelegate, NSOpenSavePanelDe
             observe(workspace, name: name) { $0.storage.scheduleScan() }
         }
         observe(workspace, name: NSWorkspace.activeSpaceDidChangeNotification) { $0.refreshAppearance() }
-        observe(workspace, name: NSWorkspace.willSleepNotification) { $0.sensors.setActive(false) }
+        observe(workspace, name: NSWorkspace.willSleepNotification) {
+            $0.fans.stop()
+            $0.sensors.setActive(false)
+        }
         observe(workspace, name: NSWorkspace.didWakeNotification) {
-            $0.sensors.setActive($0.desktop.isVisible && $0.appearance.display.showsSensors)
+            $0.sensors.setActive($0.desktop.isVisible && $0.widgetLayout.hasSensors)
         }
         observe(.default, name: NSColor.systemColorsDidChangeNotification) { $0.appearance.refreshTheme() }
         observe(.default, name: NSApplication.didChangeScreenParametersNotification) {
@@ -60,6 +64,7 @@ final class StorageWidgetApp: NSObject, NSApplicationDelegate, NSOpenSavePanelDe
     }
 
     func applicationWillTerminate(_ notification: Notification) {
+        fans.stop()
         storage.stop()
         sensors.setActive(false)
         for (center, token) in notifications { center.removeObserver(token) }
@@ -100,8 +105,8 @@ final class StorageWidgetApp: NSObject, NSApplicationDelegate, NSOpenSavePanelDe
         desktop = panel
         layoutObservation = storage.$reading.combineLatest(appearance.$display).sink { [weak self] reading, display in
             guard let self else { return }
-            let layout = WidgetGrid(driveCount: reading.drives.count, display: display)
-            sensors.setActive(desktop.isVisible && display.showsSensors)
+            let layout = WidgetGrid(drives: reading.drives, display: display)
+            sensors.setActive(desktop.isVisible && layout.hasSensors)
             if placement == nil, reading.status == .ready {
                 placement = initialPlacement(for: layout)
                 placement?.save()
@@ -111,7 +116,7 @@ final class StorageWidgetApp: NSObject, NSApplicationDelegate, NSOpenSavePanelDe
     }
 
     private var widgetLayout: WidgetGrid {
-        WidgetGrid(driveCount: storage.reading.drives.count, display: appearance.display)
+        WidgetGrid(drives: storage.reading.drives, display: appearance.display)
     }
 
     private func initialPlacement(for layout: WidgetGrid) -> WidgetPlacement {
@@ -156,6 +161,8 @@ final class StorageWidgetApp: NSObject, NSApplicationDelegate, NSOpenSavePanelDe
         visibilityItem = visibility
         menu.addItem(withTitle: "Move to Top Right", action: #selector(moveToTopRight), keyEquivalent: "").target = self
         menu.addItem(withTitle: "Appearance…", action: #selector(showAppearance), keyEquivalent: ",").target = self
+        menu.addItem(withTitle: "Fan Control…", action: #selector(showFanControl), keyEquivalent: "").target = self
+        menu.addItem(withTitle: "Return Fans to macOS", action: #selector(stopFans), keyEquivalent: "").target = self
         if loginItem.isInstalled {
             loginMenuItem = menu.addItem(withTitle: "Open at Login", action: #selector(toggleLoginItem), keyEquivalent: "")
             loginMenuItem?.target = self
@@ -167,6 +174,7 @@ final class StorageWidgetApp: NSObject, NSApplicationDelegate, NSOpenSavePanelDe
     }
 
     func menuWillOpen(_ menu: NSMenu) {
+        menu.items.first { $0.action == #selector(stopFans) }?.isHidden = !fans.busy
         guard let loginMenuItem else { return }
         let status = loginItem.status
         loginMenuItem.state = status == .enabled ? .on : .off
@@ -203,11 +211,23 @@ final class StorageWidgetApp: NSObject, NSApplicationDelegate, NSOpenSavePanelDe
             desktop.orderOut(nil)
         }
         visibilityItem?.title = visible ? "Hide Desktop Widget" : "Show Desktop Widget"
-        sensors.setActive(visible && appearance.display.showsSensors)
+        sensors.setActive(visible && widgetLayout.hasSensors)
         UserDefaults.standard.set(visible, forKey: "widgetVisible")
     }
 
+    @objc private func showFanControl() {
+        fans.showingControls = true
+        presentSettings()
+    }
+
+    @objc private func stopFans() { fans.stop() }
+
     @objc private func showAppearance() {
+        fans.showingControls = false
+        presentSettings()
+    }
+
+    private func presentSettings() {
         let window = appearanceWindow ?? makeAppearanceWindow()
         appearanceWindow = window
         refreshAppearance()
@@ -219,12 +239,18 @@ final class StorageWidgetApp: NSObject, NSApplicationDelegate, NSOpenSavePanelDe
         let panel = NSPanel(contentRect: NSRect(origin: .zero, size: AppearanceView.windowSize),
                             styleMask: [.titled, .closable, .utilityWindow], backing: .buffered, defer: false)
         panel.title = "DiskArc Appearance"
+        notifications.append((.default, NotificationCenter.default.addObserver(
+            forName: NSWindow.willCloseNotification, object: panel, queue: .main
+        ) { [weak self] _ in
+            MainActor.assumeIsolated { self?.fans.showingControls = false }
+        }))
         panel.isFloatingPanel = true
         panel.hidesOnDeactivate = false
         panel.isReleasedWhenClosed = false
         panel.contentView = NSHostingView(rootView: AppearanceView(
             appearance: appearance,
             storage: storage,
+            fans: fans,
             widgetScreen: { [weak self] in self?.screenForWidget },
             chooseWallpaperFile: { [weak self] in self?.chooseWallpaperFile() }
         ))

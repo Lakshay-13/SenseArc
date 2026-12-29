@@ -8,18 +8,21 @@ struct WidgetView: View {
 
     @Environment(\.colorScheme) private var colorScheme
 
-    private var drives: [Drive] { storage.reading.drives }
+    private var drives: [Drive] { appearance.display.visibleDrives(storage.reading.drives) }
     private var accent: Color { appearance.accent.color }
     private var isDark: Bool { colorScheme == .dark }
 
     var body: some View {
         GeometryReader { proxy in
-            let layout = WidgetGrid(driveCount: drives.count, display: appearance.display)
+            let layout = WidgetGrid(drives: storage.reading.drives, display: appearance.display)
             let available = max(0, proxy.size.height - layout.surroundingHeight)
             VStack(spacing: WidgetGrid.spacing) {
                 header
                 HStack(spacing: WidgetGrid.spacing) {
-                    if drives.isEmpty {
+                    if layout.sensorsOnly {
+                        SensorView(monitor: sensors, accent: accent, compact: false, standalone: true)
+                            .frame(height: available)
+                    } else if drives.isEmpty {
                         emptyState.frame(maxWidth: .infinity, maxHeight: .infinity)
                     } else if layout.gridHeight > available + 0.5 {
                         ScrollView { grid(layout) }

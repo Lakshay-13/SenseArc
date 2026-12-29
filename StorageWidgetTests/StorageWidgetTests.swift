@@ -1,4 +1,5 @@
 import AppKit
+import Security
 import ServiceManagement
 import SwiftUI
 import XCTest
@@ -454,5 +455,239 @@ final class LoginItemTests: XCTestCase {
         try installed.configureIfNeeded()
         XCTAssertEqual(installed.status, .enabled)
         XCTAssertEqual(service.registrations, 2)
+    }
+}
+
+private final class TestFanWriter: FanWriter {
+    var modes = [0, 0]
+    var targets = [1700, 1800]
+    var writes: [Int] = []
+    var rejectTarget: Int?
+    var rejectMode: Int?
+    var failRestore = false
+    var ignoreTarget = false
+    var deferClaim = false
+    var releases: [Int] = []
+
+    func mode(_ index: Int) -> Int? { modes[index] }
+    func target(_ index: Int) -> Double? { Double(targets[index]) }
+    func setManual(_ enabled: Bool, fan: Int) -> Bool {
+        if enabled ? rejectMode == fan : failRestore { return false }
+        if enabled && deferClaim { return true }
+        if !enabled { releases.append(fan) }
+        modes[fan] = enabled ? 1 : 0
+        return true
+    }
+    func setTarget(_ rpm: Int, fan: Int) -> Bool {
+        if rejectTarget == fan { return false }
+        writes.append(rpm)
+        if !ignoreTarget { targets[fan] = rpm }
+        return true
+    }
+
+    func snapshot(cpu: Double = 75, nominal: Bool = true, actual: Int? = nil) -> FanSnapshot {
+        let fans = (0...1).map {
+            FanSample(mode: modes[$0], minimum: 1458, maximum: 5777,
+                      actual: Double(actual ?? targets[$0]), target: Double(targets[$0]))
+        }
+        return FanSnapshot(fans: fans, temperatures: [.cpu: cpu, .gpu: 55, .pmic: 58, .battery: 32, .ssd: 33],
+                           nominal: nominal)
+    }
+}
+
+final class FanControlTests: XCTestCase {
+    func testRejectsReplacedHelperBeforeAuthorization() throws {
+        let product = Bundle(for: Self.self).bundleURL.deletingLastPathComponent().appendingPathComponent("DiskArc.app")
+        let copy = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString + ".app")
+        try FileManager.default.copyItem(at: product, to: copy)
+        defer { try? FileManager.default.removeItem(at: copy) }
+        func valid() throws -> Bool {
+            var code: SecStaticCode?
+            XCTAssertEqual(SecStaticCodeCreateWithPath(copy as CFURL, [], &code), errSecSuccess)
+            return FanAuthorization.validatesBundle(try XCTUnwrap(code))
+        }
+        XCTAssertTrue(try valid())
+        let helper = copy.appendingPathComponent("Contents/Helpers/DiskArcFan")
+        try Data("untrusted".utf8).write(to: helper, options: .atomic)
+        XCTAssertFalse(try valid())
+    }
+
+    func testProfilesAndRequestBoundaries() {
+        for mode in FanPlan.Mode.allCases {
+            let plan = FanPlan(mode: mode)
+            XCTAssertEqual(FanPlan(arguments: plan.arguments), plan)
+            for temperature in 10...130 {
+                XCTAssertTrue(plan.targets(at: Double(temperature)).allSatisfy { (1500...3000).contains($0) })
+            }
+        }
+        let curve = FanPlan(mode: .curve)
+        XCTAssertEqual(curve.targets(at: 60), [1800, 1800])
+        XCTAssertEqual(curve.targets(at: 72.5), [2400, 2400])
+        XCTAssertEqual(curve.targets(at: 85), [3000, 3000])
+        for args in [[], [1, 0, 2500, 60, 85], [1, 3001, 2500, 60, 85], [3, 2500, 2500, 70, 65]] {
+            XCTAssertNil(FanPlan(arguments: args))
+        }
+    }
+
+    func testSessionEndsAndHandsBothFansBack() throws {
+        let writer = TestFanWriter()
+        var session = FanSession(plan: FanPlan(mode: .check))
+        try session.update(writer.snapshot(), elapsed: 0, writer: writer)
+        XCTAssertEqual(writer.modes, [1, 1])
+        XCTAssertEqual(writer.writes, [2900, 2900])
+        try session.update(writer.snapshot(), elapsed: 8, writer: writer)
+        XCTAssertThrowsError(try session.update(writer.snapshot(), elapsed: 10, writer: writer)) {
+            XCTAssertEqual($0 as? FanStop, .finished)
+        }
+        XCTAssertTrue(session.restore(writer, pause: {}))
+        XCTAssertEqual(writer.modes, [0, 0])
+        XCTAssertEqual(writer.writes.count, 2)
+    }
+
+    func testNoClaimOfManualSystemOrHotFans() {
+        let writer = TestFanWriter()
+        var session = FanSession(plan: FanPlan())
+        let missing = FanSnapshot(fans: writer.snapshot().fans, temperatures: [:], nominal: true)
+        for snapshot in [writer.snapshot(nominal: false), writer.snapshot(cpu: 96), missing,
+                         writer.snapshot(actual: 3100), writer.snapshot(cpu: .nan)] {
+            XCTAssertThrowsError(try session.update(snapshot, elapsed: 0, writer: writer))
+            XCTAssertTrue(session.owned.isEmpty)
+        }
+        for mode in [1, 3] {
+            writer.modes = [0, mode]
+            XCTAssertThrowsError(try session.update(writer.snapshot(), elapsed: 0, writer: writer))
+            XCTAssertTrue(session.restore(writer, pause: {}))
+            XCTAssertEqual(writer.modes, [0, mode])
+        }
+        XCTAssertTrue(writer.writes.isEmpty)
+    }
+
+    func testDelayedManualAndTargetAcknowledgements() throws {
+        let writer = TestFanWriter()
+        writer.deferClaim = true
+        var session = FanSession(plan: FanPlan())
+        try session.update(writer.snapshot(), elapsed: 0, writer: writer)
+        XCTAssertTrue(writer.writes.isEmpty)
+        writer.modes[0] = 1
+        try session.update(writer.snapshot(), elapsed: 0.4, writer: writer)
+        XCTAssertTrue(writer.writes.isEmpty)
+        writer.modes[1] = 1
+        writer.ignoreTarget = true
+        try session.update(writer.snapshot(), elapsed: 0.8, writer: writer)
+        try session.update(writer.snapshot(), elapsed: 1.2, writer: writer)
+        writer.targets = [3000, 3000]
+        try session.update(writer.snapshot(), elapsed: 1.6, writer: writer)
+        XCTAssertEqual(writer.writes, [3000, 3000])
+        XCTAssertTrue(session.restore(writer, pause: {}))
+        XCTAssertEqual(writer.modes, [0, 0])
+    }
+
+    func testLateClaimAfterAutomaticReadIsReleasedAgain() throws {
+        let writer = TestFanWriter()
+        writer.deferClaim = true
+        var session = FanSession(plan: FanPlan())
+        try session.update(writer.snapshot(), elapsed: 0, writer: writer)
+        var tick = 0
+        XCTAssertTrue(session.restore(writer) {
+            tick += 1
+            if tick == 14 { writer.modes[0] = 1 }
+        })
+        XCTAssertGreaterThanOrEqual(tick, 30)
+        XCTAssertEqual(writer.releases, [0, 1, 0])
+        XCTAssertEqual(writer.modes, [0, 0])
+        XCTAssertTrue(writer.writes.isEmpty)
+    }
+
+    func testCheckReleasesAtMeasuredLimit() throws {
+        let writer = TestFanWriter()
+        var session = FanSession(plan: FanPlan(mode: .check))
+        try session.update(writer.snapshot(), elapsed: 0, writer: writer)
+        XCTAssertThrowsError(try session.update(writer.snapshot(actual: 3000), elapsed: 1, writer: writer))
+        XCTAssertTrue(session.restore(writer, pause: {}))
+        XCTAssertEqual(writer.modes, [0, 0])
+    }
+
+    func testPartialWritesAndFalseSuccessAreReversible() throws {
+        for scenario in 0...2 {
+            let writer = TestFanWriter()
+            if scenario == 0 { writer.rejectTarget = 1 }
+            if scenario == 1 { writer.rejectMode = 1 }
+            if scenario == 2 { writer.ignoreTarget = true }
+            var session = FanSession(plan: FanPlan())
+            if scenario == 2 {
+                try session.update(writer.snapshot(), elapsed: 0, writer: writer)
+                XCTAssertThrowsError(try session.update(writer.snapshot(), elapsed: 2, writer: writer))
+            } else {
+                XCTAssertThrowsError(try session.update(writer.snapshot(), elapsed: 0, writer: writer))
+            }
+            writer.failRestore = true
+            XCTAssertFalse(session.restore(writer, pause: {}))
+            writer.failRestore = false
+            XCTAssertTrue(session.restore(writer, pause: {}))
+            XCTAssertEqual(writer.modes, [0, 0])
+        }
+    }
+
+    func testThermalPressureSpeedDriftAndMissingTelemetryEndActiveSessions() throws {
+        for scenario in 0...4 {
+            let writer = TestFanWriter()
+            var session = FanSession(plan: FanPlan())
+            try session.update(writer.snapshot(), elapsed: 0, writer: writer)
+            if scenario == 4 { writer.modes[0] = 3 }
+            let next = [writer.snapshot(cpu: 100), writer.snapshot(nominal: false),
+                        writer.snapshot(actual: 1800), writer.snapshot(cpu: 0), writer.snapshot()][scenario]
+            XCTAssertThrowsError(try session.update(next, elapsed: 7, writer: writer))
+            XCTAssertTrue(session.restore(writer, pause: {}))
+            XCTAssertEqual(writer.modes, scenario == 4 ? [3, 0] : [0, 0])
+        }
+    }
+
+    func testLocalLinkRejectsWrongProcessAndDetectsLostHeartbeat() throws {
+        let app = try XCTUnwrap(FanLink())
+        let peer = try XCTUnwrap(FanLink(id: app.id, appPID: getpid(), appUID: getuid()))
+        XCTAssertTrue(app.pulse(expectedUID: getuid()))
+        XCTAssertTrue(peer.receive(timeout: 100))
+        XCTAssertFalse(peer.receive(timeout: 20))
+        app.disconnect()
+        XCTAssertFalse(peer.receive(timeout: 100))
+        let other = try XCTUnwrap(FanLink())
+        XCTAssertNil(FanLink(id: other.id, appPID: getpid() + 1, appUID: getuid()))
+    }
+}
+
+final class DriveVisibilityTests: XCTestCase {
+    @MainActor
+    func testHiddenDrivesPreserveTotalsAndRestoreAcrossReconnect() throws {
+        let suite = "StorageWidgetTests.\(UUID())"
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let model = AppearanceStore(defaults: defaults)
+        let id = Drive.PreferenceID.uuid(UUID())
+        func drive(_ disk: String, _ key: Drive.PreferenceID) -> Drive {
+            Drive(id: disk, preferenceID: key, name: disk, location: .externalDrive,
+                  pools: [], isStartup: false, sharesAPFSSpace: false)
+        }
+        let first = drive("disk1", id), second = drive("disk2", .attachment(50))
+        let drives = [first, second]
+        model.display.showsCombinedStorage = true
+        model.includeInCombinedStorage(false, drive: first)
+        model.showDrive(false, drive: first)
+        XCTAssertEqual(model.display.visibleDrives(drives), [second])
+        XCTAssertFalse(WidgetGrid(drives: drives, display: model.display).showsSummary)
+        model.showDrive(false, drive: second)
+        let only = WidgetGrid(drives: drives, display: model.display)
+        XCTAssertTrue(only.sensorsOnly && only.hasSensors)
+        XCTAssertFalse(only.sensorsBesideDrive || only.showsSensorStrip)
+        XCTAssertEqual(only.width, 184)
+        let reopened = AppearanceStore(defaults: defaults)
+        XCTAssertEqual(reopened.display.visibleDrives([drive("disk7", id), second]), [second])
+        reopened.showDrive(true, drive: first)
+        XCTAssertTrue(first.isExcluded(by: reopened.display.excludedDriveIDs))
+        XCTAssertTrue(WidgetGrid(drives: drives, display: reopened.display).showsSummary)
+        reopened.display.showsDrives = false
+        let hidden = AppearanceStore(defaults: defaults).display
+        XCTAssertTrue(WidgetGrid(drives: drives, display: hidden).sensorsOnly)
+        XCTAssertTrue(hidden.visibleDrives(drives).isEmpty)
+        XCTAssertFalse(WidgetGrid(drives: [], display: WidgetDisplay()).sensorsOnly)
     }
 }
