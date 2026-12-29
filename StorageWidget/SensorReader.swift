@@ -7,9 +7,16 @@ enum ThermalSource: String, CaseIterable, Sendable {
     case gpu = "GPU"
     case battery = "Battery"
     case pmic = "PMIC"
+    case ssd = "SSD"
 
     // Display scales only. These are not hardware limits or alarms.
-    var scale: ClosedRange<Double> { self == .battery ? 15...50 : 20...100 }
+    var scale: ClosedRange<Double> {
+        switch self {
+        case .battery: 15...50
+        case .ssd: 20...80
+        case .cpu, .gpu, .pmic: 20...100
+        }
+    }
 
     func fraction(_ temperature: Double) -> Double {
         let range = scale
@@ -22,6 +29,7 @@ enum ThermalSource: String, CaseIterable, Sendable {
         case .gpu: "Average of active GPU sensors"
         case .battery: "Battery temperature"
         case .pmic: "Power management IC · hottest reported PMU die sensor"
+        case .ssd: "Internal SSD · NAND flash temperature"
         }
     }
 }
@@ -54,7 +62,7 @@ struct SensorReading: Equatable, Sendable {
 // Serialize device reads off the main actor. A new session discovers keys only once.
 actor SensorReader {
     private var gpuKeys: [String]?
-    private lazy var pmu = PMUDieReader()
+    private lazy var hid = HIDTemperatureReader()
 
     func sample() -> SensorReading {
         var reading = SensorReading()
@@ -64,6 +72,7 @@ actor SensorReader {
             reading.temperatures[.battery] = SensorReading.temperature(smc.value("TB0T"))
             #if arch(arm64)
             reading.temperatures[.cpu] = SensorReading.temperature(smc.value("TCMb"))
+            reading.temperatures[.ssd] = SensorReading.temperature(smc.value("TH0x"))
             if gpuKeys == nil {
                 let keys = smc.keys(prefix: "Tg")
                 if !keys.isEmpty { gpuKeys = keys }
@@ -74,7 +83,10 @@ actor SensorReader {
             reading.temperatures[.gpu] = SensorReading.temperature(smc.value("TG0D") ?? smc.value("TG0P"))
             #endif
         }
-        reading.temperatures[.pmic] = pmu?.hottestDie()
+        reading.temperatures[.pmic] = hid?.hottestTemperature(prefix: "PMU tdie")
+        if reading.temperatures[.ssd] == nil {
+            reading.temperatures[.ssd] = hid?.hottestTemperature(prefix: "NAND CH")
+        }
         return reading
     }
 }
@@ -156,8 +168,8 @@ final class SMCReader {
     }
 }
 
-// Resolve optional HID functions at runtime so their absence affects only the PMIC row.
-private struct PMUDieReader {
+// Resolve optional HID functions at runtime so SMC readings work without them.
+private struct HIDTemperatureReader {
     private typealias Create = @convention(c) (CFAllocator?) -> Unmanaged<IOHIDEventSystemClient>?
     private typealias Match = @convention(c) (IOHIDEventSystemClient, CFDictionary) -> Int32
     private typealias CopyEvent = @convention(c) (IOHIDServiceClient, Int64, Int32, Int64) -> Unmanaged<CFTypeRef>?
@@ -182,12 +194,12 @@ private struct PMUDieReader {
         _ = unsafeBitCast(match, to: Match.self)(client, filter)
     }
 
-    func hottestDie() -> Double? {
+    func hottestTemperature(prefix: String) -> Double? {
         guard let services = IOHIDEventSystemClientCopyServices(client) as? [IOHIDServiceClient] else { return nil }
         let temperatureEvent: Int64 = 15
         return services.compactMap { service -> Double? in
             guard let name = IOHIDServiceClientCopyProperty(service, "Product" as CFString) as? String,
-                  name.hasPrefix("PMU tdie"),
+                  name.hasPrefix(prefix),
                   let event = copyEvent(service, temperatureEvent, 0, 0)?.takeRetainedValue() else { return nil }
             return SensorReading.temperature(floatValue(event, UInt32(temperatureEvent) << 16))
         }.max()

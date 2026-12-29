@@ -111,6 +111,7 @@ struct WidgetGrid {
     static let settingsWidth: CGFloat = 27
     static let summaryHeight: CGFloat = 72
     static let sensorStripHeight: CGFloat = 77
+    static let sensorColumnMinHeight: CGFloat = 136
 
     let columns: Int
     let rows: Int
@@ -123,10 +124,11 @@ struct WidgetGrid {
         let count = max(driveCount, 1)
         columns = count == 4 ? 2 : min(count, 3)
         rows = (count + columns - 1) / columns
-        driveHeight = display.gaugeStyle == .bar ? 114 : 160
         showsSummary = display.showsCombinedStorage && driveCount >= WidgetDisplay.minimumCombinedDriveCount
         sensorsBesideDrive = display.showsSensors && count == 1
         showsSensorStrip = display.showsSensors && count > 1
+        let gaugeHeight: CGFloat = display.gaugeStyle == .bar ? 114 : 160
+        driveHeight = sensorsBesideDrive ? max(gaugeHeight, Self.sensorColumnMinHeight) : gaugeHeight
     }
 
     var width: CGFloat {

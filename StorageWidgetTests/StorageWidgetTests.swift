@@ -1,5 +1,6 @@
 import AppKit
 import ServiceManagement
+import SwiftUI
 import XCTest
 
 final class StorageWidgetTests: XCTestCase {
@@ -169,10 +170,36 @@ final class StorageWidgetTests: XCTestCase {
                 XCTAssertEqual(combined.showsSensorStrip, count > 1)
                 XCTAssertEqual(combined.width, count <= 1 ? 350 : storage.width)
                 let strip = WidgetGrid.sensorStripHeight + WidgetGrid.spacing
-                XCTAssertEqual(combined.height, storage.height + (count <= 1 ? 0 : strip))
+                let extraHeight: CGFloat = count <= 1 ? (style == .bar ? 22 : 0) : strip
+                XCTAssertEqual(combined.height, storage.height + extraHeight)
                 let frame = WidgetPlacement().frame(for: combined, in: screen)
                 XCTAssertEqual(frame.maxX, screen.maxX - 120)
                 XCTAssertEqual(frame.maxY, screen.maxY - 12)
+            }
+        }
+    }
+
+    @MainActor
+    func testFiveTemperaturesFitBesideOneDriveAndBelowMultipleDrives() {
+        let hot = SensorReading(fans: [5300, 5700], temperatures: [
+            .cpu: 105, .gpu: 100, .battery: 41, .pmic: 102, .ssd: 100
+        ])
+        for reading in [hot, SensorReading()] {
+            let monitor = SensorMonitor(reading: reading)
+            for style in GaugeStyle.allCases {
+                for count in [1, 2, 3, 4] {
+                    let display = WidgetDisplay(gaugeStyle: style, showsSensors: true)
+                    let grid = WidgetGrid(driveCount: count, display: display)
+                    let strip = grid.showsSensorStrip
+                    let width = strip ? grid.width - 2 * WidgetGrid.padding : WidgetGrid.cardWidth
+                    let height = strip ? WidgetGrid.sensorStripHeight : grid.driveHeight
+                    let view = SensorView(monitor: monitor, accent: .green, compact: !strip && style == .bar, isStrip: strip)
+                        .frame(width: width)
+                        .fixedSize(horizontal: false, vertical: true)
+                    let size = NSHostingView(rootView: view).intrinsicContentSize
+                    XCTAssertGreaterThan(size.height, 0)
+                    XCTAssertLessThanOrEqual(size.height, height, "\(style), \(count) drives")
+                }
             }
         }
     }
@@ -208,6 +235,7 @@ final class StorageWidgetTests: XCTestCase {
             XCTAssertEqual(source.fraction(120), 1)
         }
         XCTAssertGreaterThan(ThermalSource.battery.fraction(40), ThermalSource.cpu.fraction(40))
+        XCTAssertEqual(ThermalSource.ssd.fraction(50), 0.5)
     }
 
     func testCombinedStorageDeduplicatesAPFSAndTracksUnavailableDrives() throws {

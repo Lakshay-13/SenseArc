@@ -2,8 +2,12 @@ import SwiftUI
 
 @MainActor
 final class SensorMonitor: ObservableObject {
-    @Published private(set) var reading = SensorReading()
+    @Published private(set) var reading: SensorReading
     private var polling: Task<Void, Never>?
+
+    init(reading: SensorReading = SensorReading()) {
+        self.reading = reading
+    }
 
     func setActive(_ active: Bool) {
         if !active {
@@ -37,19 +41,24 @@ struct SensorView: View {
                 VStack(spacing: 10) {
                     Divider()
                     HStack(spacing: 12) {
-                        fans.frame(width: 132)
+                        VStack(spacing: 6) {
+                            fans.frame(maxHeight: .infinity)
+                            temperature(.ssd)
+                        }
+                        .frame(width: 132)
                         Divider()
-                        Grid(horizontalSpacing: 12, verticalSpacing: 8) {
-                            GridRow { temperature(.cpu); temperature(.gpu) }
-                            GridRow { temperature(.battery); temperature(.pmic) }
+                        VStack(spacing: 6) {
+                            HStack(spacing: 12) { temperature(.cpu); temperature(.gpu) }
+                                .frame(maxHeight: .infinity)
+                            HStack(spacing: 12) { temperature(.battery); temperature(.pmic) }
                         }
                     }
                 }
             } else {
-                VStack(spacing: compact ? 6 : 11) {
+                VStack(spacing: compact ? 6 : 9) {
                     fans
                     Divider()
-                    VStack(spacing: compact ? 4 : 9) {
+                    VStack(spacing: compact ? 4 : 7) {
                         ForEach(ThermalSource.allCases, id: \.self) { temperature($0) }
                     }
                 }
@@ -139,11 +148,12 @@ private struct TemperatureBar: View {
                         let hue = max(0, 0.54 - 0.6 * fraction)
                         Capsule().fill(Color(hue: hue, saturation: 0.76, brightness: 0.91))
                             .frame(width: max(3, proxy.size.width * fraction))
+                            .animation(.easeInOut(duration: 0.4), value: fraction)
                     }
                 }
         }
         .frame(height: 5)
-        .animation(.easeInOut(duration: 0.4), value: fraction)
+        .clipped()
     }
 }
 
