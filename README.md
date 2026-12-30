@@ -5,7 +5,7 @@
 <h1 align="center">SenseArc</h1>
 
 <p align="center">
-  <strong>Drive space, fan speeds and temperatures on your Mac desktop.</strong><br>
+  <strong>Drive space, fan speeds, temperatures and system power on your Mac desktop.</strong><br>
   <a href="https://github.com/Lakshay-13/SenseArc/releases/latest/download/SenseArc.dmg">Download for macOS</a>
   · <a href="#install">Install</a>
   · <a href="#sensor-readings">Sensor readings</a>
@@ -14,8 +14,8 @@
 </p>
 
 <p align="center">
-  <img src="docs/sensearc-desktop.png" width="560" alt="SenseArc showing Macintosh HD usage, two fan speeds and five temperatures. An amber dot sits ahead of the green fill inside the CPU bar."><br>
-  <em>The CPU averages 59°C here. The amber dot marks the hottest sensor at 79°C, a 20°C gap.</em>
+  <img src="docs/sensearc-desktop.png" width="560" alt="SenseArc showing Macintosh HD usage, two fan speeds, four temperatures and system power in watts."><br>
+  <em>The CPU bar shows the average. The dot marks the hottest sensor. Power shows what the whole Mac is drawing.</em>
 </p>
 
 Before you start a backup, see which drive has room. When the fans spin up, glance at the temperatures beside them. SenseArc lives behind your windows and resizes as drives connect or disconnect.
@@ -50,7 +50,9 @@ With one drive, the sensors sit beside the gauge. With more drives, they move be
 
 ## Sensor readings
 
-Turn on **Appearance → Fans and temperatures** to see fan speeds in RPM and temperatures for the CPU, GPU, power management IC (PMIC), battery and internal SSD. A dash means the Mac didn’t provide a usable reading.
+Turn on **Appearance → Fans, temperatures and power** to see both fan speeds, CPU, GPU, battery and internal SSD temperatures, and total system power. A dash means the Mac didn’t provide a usable reading.
+
+**Power** shows the Mac’s current draw in watts. Its bar uses the widget accent and fills at 150 W. The number continues above that value. Power is display-only, so an unavailable reading won’t interrupt fan control.
 
 Fan blades animate at 1/50 of the measured speed. With **Reduce Motion** on, the blades and sparkle stay still while the readings continue to update.
 
@@ -62,10 +64,10 @@ The widget reads sensors locally every three seconds while visible. Storage refr
 - The **sparkling dot** marks the hottest CPU sensor at that moment. Its color shifts from green through amber to red as the temperature rises. A small glint turns inside the dot while the color stays steady between readings.
 - The **gap** between the fill and the dot shows how far the hottest reading is above average. Hover over the CPU row to see both values in degrees.
 
-Each active CPU probe counts once. GPU, PMIC, battery and SSD readings stay separate. With fewer than two valid CPU probes, the widget and [fan curve](#shape-the-fan-curve) fall back to the CPU die reading and the dot disappears.
+Each active CPU probe counts once. GPU, battery and SSD readings stay separate. With fewer than two valid CPU probes, the widget and [fan curve](#shape-the-fan-curve) fall back to the CPU die reading and the dot disappears.
 
 <details>
-<summary>What the five temperature bars measure</summary>
+<summary>What the temperature and power bars measure</summary>
 
 Sensor availability depends on the Mac and macOS version. On the M3 Max, SenseArc reads the following values.
 
@@ -73,11 +75,13 @@ Sensor availability depends on the Mac and macOS version. On the M3 Max, SenseAr
 | --- | --- |
 | CPU | Average and highest of the active `ftP` and `ftE` probes, with `TCMb` as the fallback |
 | GPU | Mean of the active `Tg` sensors |
-| PMIC | Hottest available power management IC sensor labeled `PMU tdie` |
 | Battery | Battery sensor `TB0T` |
 | SSD | Internal NAND temperature from `TH0x`, falling back to the hottest available `NAND CH` sensor |
+| Power | Whole-system power from `PSTR`, rounded to the nearest watt |
 
-The SSD reading is for the internal drive, even when external drives are connected. Bar colors are visual guides. The battery scale spans 15–50°C, the SSD spans 20–80°C and the other sensors span 20–100°C. Numeric readings can extend beyond those ranges.
+Battery and SSD use the same 20–80°C scale and the same colors for each displayed degree. CPU and GPU use 20–100°C. These scales are visual guides. The SSD reading always refers to the internal drive.
+
+The fan helper still checks the power management IC temperature internally. That sensor is separate from the Power row.
 
 The app uses undocumented hardware interfaces. See the [SMC protocol notes](https://github.com/omar16100/fanpro/blob/main/docs/smc_reference.md), [iSMC sensor list](https://github.com/dkorunic/iSMC/blob/master/smc/sensors.go) and [Stats sensor mappings](https://github.com/exelban/stats/blob/master/Modules/Sensors/values.swift).
 

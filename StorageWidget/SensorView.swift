@@ -20,7 +20,7 @@ final class SensorMonitor: ObservableObject {
         polling = Task(priority: .utility) { [weak self] in
             let reader = SensorReader()
             while !Task.isCancelled {
-                let sample = await reader.sample(includeCPUProbes: true)
+                let sample = await reader.sample(includeCPUProbes: true, forWidget: true)
                 guard !Task.isCancelled, let self else { return }
                 if reading != sample { reading = sample }
                 try? await Task.sleep(for: .seconds(3), tolerance: .milliseconds(250))
@@ -44,7 +44,7 @@ struct SensorView: View {
                     HStack(spacing: 12) {
                         VStack(spacing: 6) {
                             fans.frame(maxHeight: .infinity)
-                            temperature(.pmic)
+                            power
                         }
                         .frame(width: 132)
                         Divider()
@@ -60,7 +60,8 @@ struct SensorView: View {
                     fans
                     Divider()
                     VStack(spacing: compact ? 4 : 7) {
-                        ForEach(ThermalSource.allCases, id: \.self) { temperature($0) }
+                        ForEach(ThermalSource.displayed, id: \.self) { temperature($0) }
+                        power
                     }
                 }
                 .padding(.leading, standalone ? 0 : 6)
@@ -116,9 +117,24 @@ struct SensorView: View {
         let highest = source == .cpu ? monitor.reading.cpuProbes?.highest : nil
         let degrees = value.map { "\(Int($0.rounded()))°C" } ?? "—"
         let summary = highest.map { "CPU average \(degrees), highest \(Int($0.rounded()))°C" }
-        let title = Text(source.rawValue).foregroundStyle(.secondary)
-        let number = Text(degrees).fontWeight(.semibold).monospacedDigit()
-        let bar = TemperatureBar(fraction: value.map(source.fraction), peak: highest.map(source.fraction))
+        return meter(source.rawValue, value: degrees, fraction: value.map(source.fraction), peak: highest.map(source.fraction))
+            .help(summary ?? source.detail)
+            .accessibilityLabel(summary ?? "\(source.rawValue), \(value == nil ? "unavailable" : degrees)")
+            .accessibilityIdentifier("temperature-\(source.rawValue)")
+    }
+
+    private var power: some View {
+        let reading = monitor.reading.systemPower
+        return meter("Power", value: reading?.label ?? "—", fraction: reading?.fraction, tint: accent)
+            .help("Total system power · 0–\(SystemPower.barMaximum) W scale")
+            .accessibilityLabel("System power, \(reading?.label ?? "unavailable")")
+            .accessibilityIdentifier("system-power")
+    }
+
+    private func meter(_ label: String, value: String, fraction: Double?, peak: Double? = nil, tint: Color? = nil) -> some View {
+        let title = Text(label).foregroundStyle(.secondary)
+        let number = Text(value).fontWeight(.semibold).monospacedDigit()
+        let bar = SensorBar(fraction: fraction, peak: peak, tint: tint)
         return Group {
             if isStrip {
                 VStack(spacing: 4) {
@@ -137,16 +153,14 @@ struct SensorView: View {
         .lineLimit(1)
         .minimumScaleFactor(0.85)
         .contentShape(Rectangle())
-        .help(summary ?? source.detail)
         .accessibilityElement(children: .ignore)
-        .accessibilityLabel(summary ?? "\(source.rawValue), \(value == nil ? "unavailable" : degrees)")
-        .accessibilityIdentifier("temperature-\(source.rawValue)")
     }
 }
 
-struct TemperatureBar: View {
+struct SensorBar: View {
     let fraction: Double?
     let peak: Double?
+    let tint: Color?
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     private static let dotSize: CGFloat = 4
 
@@ -179,7 +193,7 @@ struct TemperatureBar: View {
                 Capsule().fill(.primary.opacity(0.12))
                 if let fraction {
                     let hue = Self.hue(for: fraction)
-                    Capsule().fill(Color(hue: hue, saturation: 0.76, brightness: 0.91))
+                    Capsule().fill(tint ?? Color(hue: hue, saturation: 0.76, brightness: 0.91))
                         .frame(width: max(3, proxy.size.width * fraction))
                 }
                 if let peak {

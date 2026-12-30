@@ -198,7 +198,31 @@ final class StorageWidgetTests: XCTestCase {
     }
 
     func testTemperatureDisplayOrder() {
-        XCTAssertEqual(ThermalSource.allCases, [.cpu, .gpu, .pmic, .battery, .ssd])
+        XCTAssertEqual(ThermalSource.displayed, [.cpu, .gpu, .battery, .ssd])
+        XCTAssertTrue(ThermalSource.allCases.contains(.pmic))
+    }
+
+    func testBatteryAndSSDMatchAtTheSameDisplayedTemperature() {
+        XCTAssertEqual(ThermalSource.battery.scale, ThermalSource.ssd.scale)
+        for degree in 10...100 {
+            let temperature = Double(degree)
+            XCTAssertEqual(ThermalSource.battery.fraction(temperature - 0.49),
+                           ThermalSource.ssd.fraction(temperature + 0.49))
+        }
+        XCTAssertEqual(ThermalSource.battery.fraction(29), 0.15, accuracy: 0.001)
+    }
+
+    func testSystemPowerDisplaysWattsAndOnlyClampsTheBar() throws {
+        for invalid in [nil, 0, -1, .infinity, .nan, 65_535] as [Double?] {
+            XCTAssertNil(SystemPower(invalid))
+        }
+        XCTAssertNil(SensorReading().systemPower)
+        XCTAssertEqual(SystemPower(0.4)?.label, "<1 W")
+        XCTAssertEqual(SystemPower(47.6)?.label, "48 W")
+        XCTAssertEqual(try XCTUnwrap(SystemPower(75)).fraction, 0.5)
+        let high = try XCTUnwrap(SystemPower(175))
+        XCTAssertEqual(high.label, "175 W")
+        XCTAssertEqual(high.fraction, 1)
     }
 
     func testCPUAverageAndHighestUseTheSameActiveProbes() throws {
@@ -234,11 +258,11 @@ final class StorageWidgetTests: XCTestCase {
         let cpu = ThermalSource.cpu
         for width: CGFloat in [61, 76, 160] {
             let endOfFill = width * cpu.fraction(80)
-            XCTAssertEqual(TemperatureBar.peakCenter(cpu.fraction(80), width: width), endOfFill)
-            XCTAssertEqual(TemperatureBar.peakCenter(cpu.fraction(90), width: width) - endOfFill,
+            XCTAssertEqual(SensorBar.peakCenter(cpu.fraction(80), width: width), endOfFill)
+            XCTAssertEqual(SensorBar.peakCenter(cpu.fraction(90), width: width) - endOfFill,
                            width * 10 / 80, accuracy: 0.001)
-            XCTAssertEqual(TemperatureBar.peakCenter(cpu.fraction(10), width: width), 2)
-            XCTAssertEqual(TemperatureBar.peakCenter(cpu.fraction(105), width: width), width - 2)
+            XCTAssertEqual(SensorBar.peakCenter(cpu.fraction(10), width: width), 2)
+            XCTAssertEqual(SensorBar.peakCenter(cpu.fraction(105), width: width), width - 2)
         }
     }
 
@@ -266,22 +290,24 @@ final class StorageWidgetTests: XCTestCase {
     }
 
     @MainActor
-    func testFiveTemperaturesFitBesideOneDriveAndBelowMultipleDrives() {
+    func testTemperaturesAndPowerFitWithAndWithoutDrives() {
         let hot = SensorReading(fans: [5300, 5700], temperatures: [
             .cpu: 105, .gpu: 100, .battery: 41, .pmic: 102, .ssd: 100
-        ])
+        ], systemPower: SystemPower(185))
         var withPeak = hot
         withPeak.cpuProbes = CPUProbeSummary([100, 110])
         for reading in [hot, withPeak, SensorReading()] {
             let monitor = SensorMonitor(reading: reading)
             for style in GaugeStyle.allCases {
-                for count in [1, 2, 3, 4] {
-                    let display = WidgetDisplay(gaugeStyle: style, showsSensors: true)
+                for count in [0, 1, 2, 3, 4] {
+                    var display = WidgetDisplay(gaugeStyle: style, showsSensors: true)
+                    display.showsDrives = count > 0
                     let grid = WidgetGrid(driveCount: count, display: display)
                     let strip = grid.showsSensorStrip
                     let width = strip ? grid.width - 2 * WidgetGrid.padding : WidgetGrid.cardWidth
                     let height = strip ? WidgetGrid.sensorStripHeight : grid.driveHeight
-                    let view = SensorView(monitor: monitor, accent: .green, compact: !strip && style == .bar, isStrip: strip)
+                    let view = SensorView(monitor: monitor, accent: .green, compact: grid.sensorsBesideDrive && style == .bar,
+                                          isStrip: strip, standalone: grid.sensorsOnly)
                         .frame(width: width)
                         .fixedSize(horizontal: false, vertical: true)
                     let size = NSHostingView(rootView: view).intrinsicContentSize

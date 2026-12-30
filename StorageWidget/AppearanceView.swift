@@ -95,7 +95,7 @@ struct AppearanceView: View {
             HStack(spacing: 16) {
                 Toggle("Show drives", isOn: $appearance.display.showsDrives)
                     .accessibilityIdentifier("show-drives")
-                Toggle("Fans and temperatures", isOn: sensorsOnly ? .constant(true) : $appearance.display.showsSensors)
+                Toggle("Fans, temperatures and power", isOn: sensorsOnly ? .constant(true) : $appearance.display.showsSensors)
                     .disabled(sensorsOnly)
                     .accessibilityIdentifier("show-sensors")
             }

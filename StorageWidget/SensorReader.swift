@@ -9,18 +9,22 @@ enum ThermalSource: String, CaseIterable, Sendable {
     case battery = "Battery"
     case ssd = "SSD"
 
+    // PMIC is still required by fan control, but isn't a widget row.
+    static let displayed: [Self] = [.cpu, .gpu, .battery, .ssd]
+
     // Display scales only. These are not hardware limits or alarms.
     var scale: ClosedRange<Double> {
         switch self {
-        case .battery: 15...50
-        case .ssd: 20...80
+        case .battery, .ssd: 20...80
         case .cpu, .gpu, .pmic: 20...100
         }
     }
 
     func fraction(_ temperature: Double) -> Double {
         let range = scale
-        return min(1, max(0, (temperature - range.lowerBound) / (range.upperBound - range.lowerBound)))
+        // Equal whole-degree labels on Battery and SSD should give identical bars.
+        let value = self == .battery || self == .ssd ? temperature.rounded() : temperature
+        return min(1, max(0, (value - range.lowerBound) / (range.upperBound - range.lowerBound)))
     }
 
     var detail: String {
@@ -32,6 +36,20 @@ enum ThermalSource: String, CaseIterable, Sendable {
         case .ssd: "Internal SSD · NAND flash temperature"
         }
     }
+}
+
+struct SystemPower: Equatable, Sendable {
+    static let barMaximum = 150
+    let watts: Double
+
+    init?(_ watts: Double?) {
+        // A powered-on Mac can report zero when PSTR is unavailable.
+        guard let watts, watts > 0, watts < 10_000 else { return nil }
+        self.watts = watts
+    }
+
+    var label: String { watts < 1 ? "<1 W" : "\(Int(watts.rounded())) W" }
+    var fraction: Double { min(watts / Double(Self.barMaximum), 1) }
 }
 
 struct CPUProbeSummary: Equatable, Sendable {
@@ -57,6 +75,7 @@ struct SensorReading: Equatable, Sendable {
     var fans: [Int?] = []
     var temperatures: [ThermalSource: Double] = [:]
     var cpuProbes: CPUProbeSummary?
+    var systemPower: SystemPower?
 
     // The widget and Curve share this selection. Keep the raw die reading for validation.
     func temperature(for source: ThermalSource) -> Double? {
@@ -91,9 +110,10 @@ actor SensorReader {
     private var gpuKeys: [String]?
     private lazy var hid = HIDTemperatureReader()
 
-    func sample(includeCPUProbes: Bool) -> SensorReading {
+    func sample(includeCPUProbes: Bool, forWidget: Bool = false) -> SensorReading {
         var reading = SensorReading()
         if let smc = SMCReader() {
+            if forWidget { reading.systemPower = SystemPower(smc.value("PSTR")) }
             let count = smc.value("FNum").map { Int(min(2, max(0, $0))) } ?? 2
             reading.fans = (0..<count).map { SensorReading.rpm(smc.value("F\($0)Ac")) }
             reading.temperatures[.battery] = SensorReading.temperature(smc.value("TB0T"))
@@ -117,7 +137,9 @@ actor SensorReader {
             reading.temperatures[.gpu] = SensorReading.temperature(smc.value("TG0D") ?? smc.value("TG0P"))
             #endif
         }
-        reading.temperatures[.pmic] = hid?.hottestTemperature(prefix: "PMU tdie")
+        if !forWidget {
+            reading.temperatures[.pmic] = hid?.hottestTemperature(prefix: "PMU tdie")
+        }
         if reading.temperatures[.ssd] == nil {
             reading.temperatures[.ssd] = hid?.hottestTemperature(prefix: "NAND CH")
         }
