@@ -274,7 +274,7 @@ final class FanController: ObservableObject {
             let remaining = max(0, duration - elapsed)
             text = "\(request.mode.title) · \(remaining / 60)m \(remaining % 60)s remaining"
         } else {
-            text = request.mode == .curve ? "Curve active" : "Boost active · \(FanPlan.boostRPM.formatted()) RPM"
+            text = "\(request.mode.title) active"
         }
         if message != text { message = text }
     }

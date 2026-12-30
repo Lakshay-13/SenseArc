@@ -36,14 +36,25 @@ struct FanControlView: View {
                 }
             }
             HStack(spacing: 18) {
+                let targets = displayedTargets
                 ForEach(0..<2, id: \.self) { index in
-                    HStack(spacing: 5) {
-                        Image(systemName: "fanblades.fill").foregroundStyle(Color.accentColor)
-                        Text("Fan \(index + 1)")
-                        Spacer()
-                        Text(fans.snapshot.map { String(Int($0.fans[index].actual.rounded())) } ?? "—")
-                            .fontWeight(.semibold).monospacedDigit()
-                        Text("RPM").font(.caption).foregroundStyle(.secondary)
+                    VStack(spacing: 4) {
+                        HStack(spacing: 5) {
+                            Image(systemName: "fanblades.fill").foregroundStyle(Color.accentColor)
+                            Text("Fan \(index + 1)")
+                            Spacer()
+                            Text(fans.snapshot.map { String(Int($0.fans[index].actual.rounded())) } ?? "—")
+                                .fontWeight(.semibold).monospacedDigit()
+                            Text("RPM").font(.caption).foregroundStyle(.secondary)
+                        }
+                        HStack {
+                            Text(index == 0 ? "Target" : "Target · 1.08×")
+                            Spacer()
+                            Text(targets.map { "\($0[index]) RPM" } ?? "—")
+                                .monospacedDigit()
+                                .accessibilityIdentifier("fan-target-\(index)")
+                        }
+                        .font(.caption).foregroundStyle(.secondary)
                     }
                 }
             }
@@ -58,8 +69,8 @@ struct FanControlView: View {
                 .disabled(fans.configuring || !fans.state.canEdit)
                 .accessibilityIdentifier("fan-profile")
                 Spacer()
-                if let sessionSummary {
-                    Text(sessionSummary)
+                if let duration = fans.plan.duration {
+                    Text("\(duration / 60) min")
                         .font(.callout).monospacedDigit().foregroundStyle(.secondary)
                         .accessibilityIdentifier("fan-summary")
                 }
@@ -70,10 +81,7 @@ struct FanControlView: View {
                 case .boost:
                     EmptyView()
                 case .manual:
-                    VStack(spacing: 6) {
-                        rpmSlider("Fan 1", $fans.plan.first)
-                        rpmSlider("Fan 2", $fans.plan.second)
-                    }
+                    rpmSlider
                 case .curve:
                     FanCurveEditor(curve: $fans.plan.curve, temperature: processorTemperature,
                                    usesCPUAverage: fans.snapshot?.reading.cpuProbes != nil)
@@ -139,29 +147,34 @@ struct FanControlView: View {
         return snapshot.hottestProcessor
     }
 
-    private var sessionSummary: String? {
-        if let duration = fans.plan.duration { return "\(duration / 60) min" }
-        if fans.plan.mode == .boost { return "\(FanPlan.boostRPM.formatted()) RPM" }
-        return nil
+    private var displayedTargets: [Int]? {
+        // While running, show the controller's targets, including the session's starting floor.
+        if fans.state == .running, let snapshot = fans.snapshot, snapshot.fans.allSatisfy({ $0.mode == 1 }) {
+            return snapshot.fans.map { Int($0.target.rounded()) }
+        }
+        if fans.plan.mode == .curve && processorTemperature == nil { return nil }
+        return fans.plan.targets(at: processorTemperature ?? 0, minimumFirstRPM: fans.snapshot?.minimumFirstRPM ?? 0)
     }
 
     private var minimumHint: String? {
         guard let snapshot = fans.snapshot, fans.plan.mode != .boost else { return nil }
-        let minimums = snapshot.fans.map(\.minimumRPM)
-        let low = fans.plan.targets(at: Double(FanCurve.temperatures.lowerBound))
-        guard zip(low, minimums).contains(where: { $0 < $1 }) else { return nil }
-        return "Minimum RPM on this Mac · Fan 1 \(minimums[0].formatted()) · Fan 2 \(minimums[1].formatted())"
+        let first = snapshot.minimumFirstRPM
+        guard fans.plan.targets(at: Double(FanCurve.temperatures.lowerBound))[0] < first else { return nil }
+        return "Minimum linked speeds · Fan 1 \(first.formatted()) · Fan 2 \(FanPlan.secondRPM(for: first).formatted()) RPM"
     }
 
-    private func rpmSlider(_ label: String, _ value: Binding<Int>) -> some View {
+    private var rpmSlider: some View {
         let range = FanPlan.adjustableRPM
         return HStack {
-            Text(label).frame(width: 74, alignment: .leading)
-            Slider(value: Binding(get: { Double(value.wrappedValue) },
-                                  set: { value.wrappedValue = Int($0.rounded()) }),
+            Text("Fan 1")
+            Slider(value: Binding(get: { Double(fans.plan.manualRPM) },
+                                  set: { fans.plan.manualRPM = Int($0.rounded()) }),
                    in: Double(range.lowerBound)...Double(range.upperBound), step: Double(FanPlan.rpmStep))
-                .accessibilityLabel(label)
-            Text("\(value.wrappedValue) RPM").monospacedDigit().frame(width: 80, alignment: .trailing)
+                .accessibilityLabel("Fan 1")
+                .accessibilityValue("\(fans.plan.manualRPM) RPM")
+                .accessibilityIdentifier("fan-manual-rpm")
+                .help("Fan 2 follows at 1.08 times Fan 1’s target.")
+            Text("\(fans.plan.manualRPM) RPM").monospacedDigit().frame(width: 76, alignment: .trailing)
         }
     }
 }

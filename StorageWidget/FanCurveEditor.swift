@@ -18,9 +18,9 @@ struct FanCurveEditor: View {
                 Spacer()
                 if let temperature {
                     Circle().fill(.orange).frame(width: 6, height: 6)
-                    Text("\(Int(temperature.rounded()))°C → \(curve.rpm(at: temperature)) RPM")
+                    Text("\(Int(temperature.rounded()))°C")
                         .monospacedDigit()
-                        .help("Curve target before applying the starting fan speeds as a minimum.")
+                        .help("Fan 1 follows the curve. Fan 2 follows at 1.08 times Fan 1’s target.")
                 }
             }
             .font(.callout)
@@ -102,7 +102,7 @@ struct FanCurveEditor: View {
                 }), in: curve.rpmRange(at: index), step: FanPlan.rpmStep) {
                     Text("\(point.rpm) RPM")
                 }
-                .accessibilityLabel("Point speed")
+                .accessibilityLabel("Fan 1 point speed")
                 .accessibilityIdentifier("curve-speed")
             }
             .monospacedDigit()

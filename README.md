@@ -92,15 +92,17 @@ The app uses undocumented hardware interfaces. See the [SMC protocol notes](http
 3. Choose a mode, then turn on the **Fan control** switch at the top. With the switch on, selecting another mode automatically applies it after SenseArc releases both fans to macOS and checks the new settings. This can take a few seconds.
 4. Turn the switch off to return both fans to macOS. You can also choose **Return Fans to macOS** from the menu bar. Check for **macOS automatic**.
 
-| Mode | Target | Duration |
-| --- | --- | --- |
-| Boost | 5,300 RPM on both fans, if both support it | No timer |
-| Manual | 1,000–5,000 RPM per fan | Up to 15 minutes |
-| Curve | 1,000–5,000 RPM based on the higher of the CPU and GPU averages | No timer |
+| Mode | Fan 1 | Fan 2 | Duration |
+| --- | --- | --- | --- |
+| Boost | 5,300 RPM | 5,724 RPM | No timer |
+| Manual | One slider from 1,000 to 5,000 RPM | 1,080–5,400 RPM | Up to 15 minutes |
+| Curve | 1,000–5,000 RPM from your curve | 1,080–5,400 RPM | No timer |
 
-Manual and Curve use 50 RPM steps. If a setting falls below a fan’s hardware minimum, SenseArc shows the minimums for your Mac and raises that fan’s target to its minimum. Each fan also keeps its starting speed and system target as a floor.
+**Fan 2 follows Fan 1 at 1.08× in every mode.** For example, setting Fan 1 to 2,500 RPM gives Fan 2 a target of 2,700 RPM. SenseArc rounds down to whole RPM. This matches the automatic targets observed on a 16-inch M3 Max MacBook Pro. Other Macs may use different ratios under macOS control.
 
-While control is on, changes to Manual speeds or curve points apply live. Editing Manual leaves its 15-minute deadline unchanged. With control off, you can preview settings without changing the fans.
+Manual and Curve adjust Fan 1 in 50 RPM steps. Your saved curve points still set Fan 1’s speed. SenseArc raises the pair together when needed to respect both hardware minimums and starting speeds. If either fan cannot reach its target within its reported limits, SenseArc declines the pair.
+
+The panel shows each fan’s measured speed above its target. With control off, the targets preview your settings. While control is on, changes to the Manual slider or curve points apply live. Editing Manual leaves its 15-minute deadline unchanged.
 
 **SenseArc has no temperature or thermal pressure cutoff.** Manual and Boost keep their targets as temperatures rise. Above the last curve point, Curve holds that point’s speed. A low setting may provide too little cooling under load. Turn off **Fan control** to restore automatic cooling.
 
@@ -118,9 +120,9 @@ Select **Curve** and drag a point left or right to change its temperature, or up
 
 The orange marker and the fan helper use the higher of two readings, the [CPU average](#reading-the-cpu-bar) and the GPU average. For example, if the CPU averages 75°C, the hottest CPU sensor reads 93°C and the GPU averages 65°C, Curve uses **75°C**. If the GPU rises to 80°C, Curve uses **80°C**.
 
-While Curve is active, the helper checks temperatures about every 0.4 seconds. It rounds the curve to the nearest 50 RPM, applies each fan’s starting minimum and only writes new targets when they change. The graph refreshes about once a second and the desktop widget about every three seconds, so their readings can briefly differ. Closing the graph leaves Curve running at the same rate.
+While Curve is active, the helper checks temperatures about every 0.4 seconds. It rounds Fan 1’s speed to the nearest 50 RPM, applies the starting minimum for the pair and calculates Fan 2’s speed. It only writes new targets when they change. The graph refreshes about once a second and the desktop widget about every three seconds, so their readings can briefly differ. Closing the graph leaves Curve running at the same rate.
 
-The graph supports two to eight points from 40°C to 90°C. Both fans follow the same curve. SenseArc interpolates between points and holds the nearest endpoint outside the curve. Speed can stay level or increase as temperature rises. Your curve saves automatically.
+The graph supports two to eight points from 40°C to 90°C. SenseArc interpolates between points and holds the nearest endpoint outside the curve. Speed can stay level or increase as temperature rises. Your curve saves automatically.
 
 <details>
 <summary>Safeguards, automatic recovery and helper removal</summary>

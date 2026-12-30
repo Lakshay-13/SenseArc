@@ -17,15 +17,33 @@ struct FanPlan: Equatable, Sendable {
     static let adjustableRPM = 1000...5000
     static let rpmStep = 50
     static let boostRPM = 5300
+    static let boostTargets = [boostRPM, secondRPM(for: boostRPM)]
+    private static let adjustableRanges = [
+        adjustableRPM,
+        secondRPM(for: adjustableRPM.lowerBound)...secondRPM(for: adjustableRPM.upperBound)
+    ]
     var mode: Mode = .boost
-    var first = 2500
-    var second = 2500
+    var manualRPM = 2500
     var curve = FanCurve()
 
-    var allowedRPM: ClosedRange<Int> {
+    // Match the whole-RPM targets observed in automatic mode on the 16-inch M3 Max.
+    private static let secondPercent = 108
+    static func secondRPM(for first: Int) -> Int { first * secondPercent / 100 }
+
+    // Round the inverse up so Fan 2 never falls below its own floor.
+    static func firstRPM(covering first: Int, andSecond second: Int) -> Int {
+        max(first, (second * 100 + secondPercent - 1) / secondPercent)
+    }
+
+    static func permitsWrite(_ rpm: Int, fan: Int) -> Bool {
+        adjustableRanges.indices.contains(fan)
+            && (adjustableRanges[fan].contains(rpm) || boostTargets[fan] == rpm)
+    }
+
+    func allowedRPM(for fan: Int) -> ClosedRange<Int> {
         switch mode {
-        case .boost: Self.boostRPM...Self.boostRPM
-        case .manual, .curve: Self.adjustableRPM
+        case .boost: Self.boostTargets[fan]...Self.boostTargets[fan]
+        case .manual, .curve: Self.adjustableRanges[fan]
         }
     }
 
@@ -39,7 +57,7 @@ struct FanPlan: Equatable, Sendable {
     var arguments: [Int] {
         switch mode {
         case .boost: [mode.rawValue]
-        case .manual: [mode.rawValue, first, second]
+        case .manual: [mode.rawValue, manualRPM]
         case .curve: [mode.rawValue] + curve.arguments
         }
     }
@@ -53,24 +71,18 @@ struct FanPlan: Equatable, Sendable {
         case .boost:
             guard arguments.count == 1 else { return nil }
         case .manual:
-            guard arguments.count == 3, Self.adjustableRPM.contains(arguments[1]),
-                  Self.adjustableRPM.contains(arguments[2]) else { return nil }
-            first = arguments[1]
-            second = arguments[2]
+            guard arguments.count == 2, Self.adjustableRPM.contains(arguments[1]) else { return nil }
+            manualRPM = arguments[1]
         case .curve:
             guard let curve = FanCurve(arguments: Array(arguments.dropFirst())) else { return nil }
             self.curve = curve
         }
     }
 
-    func targets(at temperature: Double) -> [Int] {
-        switch mode {
-        case .boost: return [Self.boostRPM, Self.boostRPM]
-        case .manual: return [first, second]
-        case .curve:
-            let rpm = curve.rpm(at: temperature)
-            return [rpm, rpm]
-        }
+    func targets(at temperature: Double, minimumFirstRPM: Int = 0) -> [Int] {
+        if mode == .boost { return Self.boostTargets }
+        let first = max(minimumFirstRPM, mode == .manual ? manualRPM : curve.rpm(at: temperature))
+        return [first, Self.secondRPM(for: first)]
     }
 }
 
@@ -93,6 +105,14 @@ struct FanSample: Sendable {
 struct FanSnapshot: Sendable {
     let fans: [FanSample]
     let reading: SensorReading
+
+    var minimumFirstRPM: Int {
+        FanPlan.firstRPM(covering: fans[0].minimumRPM, andSecond: fans[1].minimumRPM)
+    }
+
+    var startingFirstRPM: Int {
+        FanPlan.firstRPM(covering: fans[0].startingRPM, andSecond: fans[1].startingRPM)
+    }
 
     var fansResponding: Bool {
         fans.count == 2 && fans.allSatisfy { $0.valid && abs($0.actual - $0.target) <= 250 }
@@ -153,7 +173,7 @@ struct FanSession {
     private(set) var plan: FanPlan
     private(set) var owned = Set<Int>()
     private(set) var applied: [Int] = []
-    private var baseline: [Int] = []
+    private var baseline = 0
     private var changedAt = 0.0
     private var awaitingMode = false
     private var awaitingTarget = false
@@ -165,22 +185,20 @@ struct FanSession {
         guard FanPlan(arguments: plan.arguments) != nil else { throw FanStop.unsupported }
         try snapshot.validate()
         guard snapshot.fans.allSatisfy({ $0.mode == 0 }) else { throw FanStop.busy }
-        let requested = plan.targets(at: snapshot.hottestProcessor)
-        let targets = zip(snapshot.fans, requested).map { fan, rpm in
-            let target = max(fan.minimumRPM, rpm)
-            // At the hardware minimum the tachometer can read a few RPM high.
-            // Keep that measured speed without overriding a higher system target.
-            if target == fan.minimumRPM, fan.target <= Double(target),
-               fan.startingRPM - target <= FanPlan.rpmStep {
-                return fan.startingRPM
-            }
-            return target
+        let requested = plan.targets(at: snapshot.hottestProcessor, minimumFirstRPM: snapshot.minimumFirstRPM)
+        for (fan, rpm) in zip(snapshot.fans, requested) where fan.startingRPM > rpm {
+            // Allow small tachometer overshoot at the hardware minimum only.
+            guard rpm == fan.minimumRPM, fan.target <= Double(rpm),
+                  fan.startingRPM - rpm <= FanPlan.rpmStep else { throw FanStop.higher }
         }
-        for (fan, rpm) in zip(snapshot.fans, targets) {
-            guard (fan.minimum...fan.maximum).contains(Double(rpm)), plan.allowedRPM.contains(rpm) else {
-                throw FanStop.unsupported
-            }
-            guard Double(rpm) >= max(fan.target, fan.actual) else { throw FanStop.higher }
+        return try checkedTargets(snapshot, floor: snapshot.startingFirstRPM)
+    }
+
+    private func checkedTargets(_ snapshot: FanSnapshot, floor: Int) throws -> [Int] {
+        let targets = plan.targets(at: snapshot.hottestProcessor, minimumFirstRPM: floor)
+        for (i, fan) in snapshot.fans.enumerated() {
+            guard (fan.minimum...fan.maximum).contains(Double(targets[i])),
+                  plan.allowedRPM(for: i).contains(targets[i]) else { throw FanStop.unsupported }
         }
         return targets
     }
@@ -194,12 +212,11 @@ struct FanSession {
             guard FanPlan(arguments: livePlan.arguments) != nil else { throw FanStop.refused }
             if !switching { plan = livePlan }
         }
-        let requested = plan.targets(at: snapshot.hottestProcessor)
         if owned.isEmpty {
             guard !switching else { throw FanStop.switching }
             _ = try preflight(snapshot)
-            baseline = snapshot.fans.map(\.startingRPM)
-            for i in requested.indices {
+            baseline = snapshot.startingFirstRPM
+            for i in snapshot.fans.indices {
                 guard writer.mode(i) == 0 else { throw FanStop.changed }
                 owned.insert(i)
                 guard writer.setManual(true, fan: i) else { throw FanStop.refused }
@@ -210,7 +227,7 @@ struct FanSession {
 
         // AppleSMC may acknowledge a write before it is visible on reads. Keep
         // checking the heartbeat and temperatures while awaiting confirmation.
-        let modes = requested.indices.map(writer.mode)
+        let modes = snapshot.fans.indices.map(writer.mode)
         if !modes.allSatisfy({ $0 == 1 }) {
             guard awaitingMode, elapsed - changedAt < 2,
                   modes.allSatisfy({ $0 == 0 || $0 == 1 }) else { throw FanStop.changed }
@@ -218,8 +235,8 @@ struct FanSession {
             return
         }
         awaitingMode = false
-        for fan in snapshot.fans {
-            if fan.actual > Double(plan.allowedRPM.upperBound) + 100 { throw FanStop.higher }
+        for (i, fan) in snapshot.fans.enumerated() {
+            if fan.actual > Double(plan.allowedRPM(for: i).upperBound) + 100 { throw FanStop.higher }
         }
         if !applied.isEmpty {
             let confirmed = zip(snapshot.fans, applied).allSatisfy { abs($0.target - Double($1)) <= 1 }
@@ -238,16 +255,13 @@ struct FanSession {
         }
         // An explicit switch cannot override a simultaneous safety failure.
         if switching { throw FanStop.switching }
-        let next = zip(requested, baseline).map(max)
+        let next = try checkedTargets(snapshot, floor: baseline)
         guard next != applied else { return }
-        for (fan, rpm) in zip(snapshot.fans, next) {
-            guard (fan.minimum...fan.maximum).contains(Double(rpm)) else { throw FanStop.unsupported }
-        }
         for i in next.indices {
             if applied.isEmpty {
                 guard let current = writer.target(i), current <= Double(next[i]) else { throw FanStop.higher }
             }
-            guard plan.allowedRPM.contains(next[i]), writer.mode(i) == 1,
+            guard writer.mode(i) == 1,
                   writer.setTarget(next[i], fan: i) else { throw FanStop.refused }
         }
         if applied.isEmpty { offSpeedSince = elapsed }
