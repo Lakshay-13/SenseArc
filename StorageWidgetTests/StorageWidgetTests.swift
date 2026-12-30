@@ -243,27 +243,26 @@ final class StorageWidgetTests: XCTestCase {
     }
 
     @MainActor
-    func testPeakSparklePulsesOnItsOwnLayerUnlessMotionIsReduced() throws {
-        let host = NSHostingView(rootView: PeakSparkle(reduceMotion: false))
-        host.frame = NSRect(x: 0, y: 0, width: 3, height: 3)
-        host.layoutSubtreeIfNeeded()
-        func sparkle(in view: NSView) -> NSImageView? {
-            if let image = view as? NSImageView { return image }
-            for subview in view.subviews {
-                if let image = sparkle(in: subview) { return image }
-            }
-            return nil
-        }
-        let image = try XCTUnwrap(sparkle(in: host))
-        XCTAssertTrue(image.image?.isValid == true)
-        let layer = try XCTUnwrap(image.layer)
-        let pulse = try XCTUnwrap(layer.animation(forKey: "pulse") as? CABasicAnimation)
-        XCTAssertEqual(pulse.keyPath, "opacity")
-        XCTAssertEqual(pulse.repeatCount, .infinity)
-        host.rootView = PeakSparkle(reduceMotion: true)
-        host.layoutSubtreeIfNeeded()
-        XCTAssertNil(layer.animation(forKey: "pulse"))
-        XCTAssertEqual(layer.opacity, 1)
+    func testPeakGlintTurnsInsideTheDotWithoutPulsingOrChangingItsColor() throws {
+        let view = PeakSparkle.GlintView(frame: NSRect(x: 0, y: 0, width: 4, height: 4))
+        view.layoutSubtreeIfNeeded()
+        view.update(hue: 0, reduceMotion: false)
+        let star = view.star
+        XCTAssertEqual(star.position, CGPoint(x: 2, y: 2))
+        let bounds = try XCTUnwrap(star.path?.boundingBoxOfPath)
+        XCTAssertEqual(bounds.width, 3.2, accuracy: 0.001)
+        XCTAssertEqual(bounds.height, bounds.width)
+        XCTAssertEqual(star.animationKeys(), ["glint"])
+        let turn = try XCTUnwrap(star.animation(forKey: "glint") as? CAKeyframeAnimation)
+        XCTAssertEqual(turn.keyPath, "transform.rotation.z")
+        XCTAssertEqual(turn.repeatCount, .infinity)
+        XCTAssertEqual(star.opacity, 1)
+        let hot = try XCTUnwrap(star.fillColor)
+        XCTAssertNotEqual(hot, NSColor.white.cgColor)
+        view.update(hue: 1.0 / 3, reduceMotion: true)
+        XCTAssertNil(star.animation(forKey: "glint"))
+        XCTAssertNotEqual(star.fillColor, hot)
+        XCTAssertEqual(star.opacity, 1)
     }
 
     @MainActor

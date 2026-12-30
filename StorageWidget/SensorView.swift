@@ -166,8 +166,8 @@ struct TemperatureBar: View {
             .frame(width: Self.dotSize, height: Self.dotSize)
             .background(Circle().fill(.black.opacity(0.5)).padding(-0.5))
             .overlay {
-                PeakSparkle(reduceMotion: reduceMotion)
-                    .frame(width: 3, height: 3)
+                PeakSparkle(hue: hue, reduceMotion: reduceMotion)
+                    .frame(width: Self.dotSize, height: Self.dotSize)
                     .allowsHitTesting(false)
                     .accessibilityHidden(true)
             }
@@ -195,32 +195,59 @@ struct TemperatureBar: View {
     }
 }
 
-// Animate just the sparkle's opacity without asking SwiftUI to lay out the widget every frame.
+// Only the four-point highlight turns. The dot keeps its temperature color and opacity.
 struct PeakSparkle: NSViewRepresentable {
+    let hue: Double
     let reduceMotion: Bool
 
-    func makeNSView(context: Context) -> NSImageView {
-        let view = NSImageView()
-        view.wantsLayer = true
-        view.image = NSImage(systemSymbolName: "sparkle", accessibilityDescription: nil)
-        view.imageScaling = .scaleProportionallyUpOrDown
-        view.contentTintColor = .white
-        return view
+    func makeNSView(context: Context) -> GlintView { GlintView() }
+
+    func updateNSView(_ view: GlintView, context: Context) {
+        view.update(hue: hue, reduceMotion: reduceMotion)
     }
 
-    func updateNSView(_ view: NSImageView, context: Context) {
-        guard let layer = view.layer else { return }
-        if reduceMotion {
-            layer.removeAnimation(forKey: "pulse")
-        } else if layer.animation(forKey: "pulse") == nil {
-            let pulse = CABasicAnimation(keyPath: "opacity")
-            pulse.fromValue = 1
-            pulse.toValue = 0.25
-            pulse.duration = 0.8
-            pulse.autoreverses = true
-            pulse.repeatCount = .infinity
-            pulse.timingFunction = CAMediaTimingFunction(name: .easeInEaseOut)
-            layer.add(pulse, forKey: "pulse")
+    final class GlintView: NSView {
+        let star = CAShapeLayer()
+
+        override init(frame: NSRect) {
+            super.init(frame: frame)
+            wantsLayer = true
+            layer?.addSublayer(star)
+        }
+
+        required init?(coder: NSCoder) { nil }
+
+        override func layout() {
+            super.layout()
+            let radius = min(bounds.width, bounds.height) * 0.4
+            let path = CGMutablePath()
+            path.move(to: CGPoint(x: radius, y: 0))
+            for tip in [CGPoint(x: 0, y: radius), CGPoint(x: -radius, y: 0),
+                        CGPoint(x: 0, y: -radius), CGPoint(x: radius, y: 0)] {
+                path.addQuadCurve(to: tip, control: .zero)
+            }
+            path.closeSubpath()
+            CATransaction.begin()
+            CATransaction.setDisableActions(true)
+            star.position = CGPoint(x: bounds.midX, y: bounds.midY)
+            star.path = path
+            CATransaction.commit()
+        }
+
+        func update(hue: Double, reduceMotion: Bool) {
+            star.fillColor = NSColor(hue: hue, saturation: 0.25, brightness: 1, alpha: 1).cgColor
+            if reduceMotion {
+                star.removeAnimation(forKey: "glint")
+            } else if star.animation(forKey: "glint") == nil {
+                // A short quarter turn, then a pause. Fourfold symmetry hides the loop seam.
+                let turn = CAKeyframeAnimation(keyPath: "transform.rotation.z")
+                turn.values = [0, Double.pi / 2, Double.pi / 2]
+                turn.keyTimes = [0, 0.2, 1]
+                turn.timingFunctions = [CAMediaTimingFunction(name: .easeInEaseOut), CAMediaTimingFunction(name: .linear)]
+                turn.duration = 2.4
+                turn.repeatCount = .infinity
+                star.add(turn, forKey: "glint")
+            }
         }
     }
 }

@@ -59,7 +59,7 @@ The widget reads sensors locally every three seconds while visible. Storage refr
 ### Reading the CPU bar
 
 - The **number and fill** show the average across active CPU sensors at the latest refresh.
-- The **sparkling dot** marks the hottest CPU sensor at that moment. Its color shifts from green through amber to red as the temperature rises.
+- The **sparkling dot** marks the hottest CPU sensor at that moment. Its color shifts from green through amber to red as the temperature rises. A small glint turns inside the dot while the color stays steady between readings.
 - The **gap** between the fill and the dot shows how far the hottest reading is above average. Hover over the CPU row to see both values in degrees.
 
 Each active CPU probe counts once. GPU, PMIC, battery and SSD readings stay separate. With fewer than two valid CPU probes, the widget and [fan curve](#shape-the-fan-curve) fall back to the CPU die reading and the dot disappears.
