@@ -38,6 +38,13 @@ struct CPUProbeSummary: Equatable, Sendable {
     let average: Double
     let highest: Double
 
+    // Uppercase suffixes can describe unrelated sensors, including storage.
+    static func isProbeKey(_ key: String) -> Bool {
+        guard key.utf8.count == 4, key.hasPrefix("ftP") || key.hasPrefix("ftE"),
+              let index = key.last, index.isASCII else { return false }
+        return index.isNumber || index.isLowercase
+    }
+
     init?(_ samples: [Double]) {
         let valid = samples.compactMap(SensorReading.temperature)
         guard valid.count >= 2, let highest = valid.max() else { return nil }
@@ -51,8 +58,8 @@ struct SensorReading: Equatable, Sendable {
     var temperatures: [ThermalSource: Double] = [:]
     var cpuProbes: CPUProbeSummary?
 
-    // Fan snapshots always use the original die reading in temperatures.
-    func displayTemperature(for source: ThermalSource) -> Double? {
+    // The widget and Curve share this selection. Keep the raw die reading for validation.
+    func temperature(for source: ThermalSource) -> Double? {
         if source == .cpu, let cpuProbes { return cpuProbes.average }
         return temperatures[source]
     }
@@ -84,7 +91,7 @@ actor SensorReader {
     private var gpuKeys: [String]?
     private lazy var hid = HIDTemperatureReader()
 
-    func sample(includeCPUProbes: Bool = false) -> SensorReading {
+    func sample(includeCPUProbes: Bool) -> SensorReading {
         var reading = SensorReading()
         if let smc = SMCReader() {
             let count = smc.value("FNum").map { Int(min(2, max(0, $0))) } ?? 2
@@ -94,7 +101,8 @@ actor SensorReader {
             reading.temperatures[.cpu] = SensorReading.temperature(smc.value("TCMb"))
             if includeCPUProbes {
                 if cpuKeys == nil {
-                    cpuKeys = smc.keys(prefix: "ftP") + smc.keys(prefix: "ftE")
+                    let keys = smc.keys(prefix: "ftP") + smc.keys(prefix: "ftE")
+                    cpuKeys = keys.filter(CPUProbeSummary.isProbeKey)
                 }
                 reading.cpuProbes = CPUProbeSummary((cpuKeys ?? []).compactMap(smc.value))
             }

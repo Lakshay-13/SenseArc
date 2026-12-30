@@ -157,7 +157,7 @@ final class FanHelper: NSObject, NSXPCListenerDelegate, FanServiceProtocol {
         do {
             while link.receive(timeout: 1500) {
                 guard let current = link.receivedPlan else { throw FanStop.refused }
-                let reading = await reader.sample()
+                let reading = await reader.sample(includeCPUProbes: current.mode == .curve)
                 let snapshot = try smc.snapshot(reading)
                 let now = clock.now
                 guard last.duration(to: now) < .seconds(2), writer.pulse() else { break }

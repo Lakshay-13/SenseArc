@@ -92,15 +92,17 @@ struct FanSample: Sendable {
 
 struct FanSnapshot: Sendable {
     let fans: [FanSample]
-    let temperatures: [ThermalSource: Double]
+    let reading: SensorReading
 
-    var hottestProcessor: Double { max(temperatures[.cpu] ?? 0, temperatures[.gpu] ?? 0) }
+    var hottestProcessor: Double {
+        max(reading.temperature(for: .cpu) ?? 0, reading.temperature(for: .gpu) ?? 0)
+    }
 
     func validate() throws {
         guard fans.count == 2, fans.allSatisfy(\.valid) else { throw FanStop.unsupported }
         // Temperatures drive the curve. Only missing or invalid readings block control.
         for source in ThermalSource.allCases {
-            guard SensorReading.temperature(temperatures[source]) != nil else { throw FanStop.missing }
+            guard SensorReading.temperature(reading.temperatures[source]) != nil else { throw FanStop.missing }
         }
     }
 }
@@ -294,7 +296,7 @@ extension SMCReader {
             return FanSample(mode: state, minimum: low, maximum: high, actual: actual, target: target)
         }
         guard fans.allSatisfy(\.valid) else { throw FanStop.missing }
-        return FanSnapshot(fans: fans, temperatures: reading.temperatures)
+        return FanSnapshot(fans: fans, reading: reading)
         #else
         throw FanStop.unsupported
         #endif

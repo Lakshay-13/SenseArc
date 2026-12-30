@@ -112,7 +112,7 @@ struct SensorView: View {
     }
 
     private func temperature(_ source: ThermalSource) -> some View {
-        let value = monitor.reading.displayTemperature(for: source)
+        let value = monitor.reading.temperature(for: source)
         let highest = source == .cpu ? monitor.reading.cpuProbes?.highest : nil
         let degrees = value.map { "\(Int($0.rounded()))°C" } ?? "—"
         let summary = highest.map { "CPU average \(degrees), highest \(Int($0.rounded()))°C" }

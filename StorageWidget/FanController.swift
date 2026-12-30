@@ -88,7 +88,7 @@ final class FanController: ObservableObject {
     }
 
     func refresh() async {
-        let reading = await reader.sample()
+        let reading = await reader.sample(includeCPUProbes: true)
         do {
             guard let smc = SMCReader() else { throw FanStop.unsupported }
             snapshot = try smc.snapshot(reading)

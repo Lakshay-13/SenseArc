@@ -3,6 +3,7 @@ import SwiftUI
 struct FanCurveEditor: View {
     @Binding var curve: FanCurve
     let temperature: Double?
+    let usesCPUAverage: Bool
     @State private var selection = 2
     @Environment(\.isEnabled) private var editable
 
@@ -12,7 +13,8 @@ struct FanCurveEditor: View {
     var body: some View {
         VStack(spacing: 10) {
             HStack(spacing: 5) {
-                Text("Warmer of CPU die and GPU").foregroundStyle(.secondary)
+                Text(usesCPUAverage ? "Warmer of CPU and GPU averages" : "Warmer of CPU die and GPU")
+                    .foregroundStyle(.secondary)
                 Spacer()
                 if let temperature {
                     Circle().fill(.orange).frame(width: 6, height: 6)

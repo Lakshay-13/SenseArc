@@ -205,20 +205,26 @@ final class StorageWidgetTests: XCTestCase {
         XCTAssertEqual(probes.average, 83)
         XCTAssertEqual(probes.highest, 94.5)
         let reading = SensorReading(temperatures: [.cpu: 96, .gpu: 85], cpuProbes: probes)
-        XCTAssertEqual(reading.displayTemperature(for: .cpu), 83)
-        XCTAssertEqual(reading.displayTemperature(for: .gpu), 85)
-        XCTAssertEqual(FanSnapshot(fans: [], temperatures: reading.temperatures).hottestProcessor, 96)
+        XCTAssertEqual(reading.temperature(for: .cpu), 83)
+        XCTAssertEqual(reading.temperature(for: .gpu), 85)
+        XCTAssertEqual(reading.temperatures[.cpu], 96)
+        XCTAssertEqual(FanSnapshot(fans: [], reading: reading).hottestProcessor, 85)
+    }
+
+    func testCPUProbeKeysExcludeOtherSensorGroupsAndUppercaseSuffixes() {
+        let keys = ["ftP0", "ftPr", "ftE1", "ftG0", "ftS0", "ftPN", "ftP!", "ftP", "TCMb", "TB0T", "TH0x"]
+        XCTAssertEqual(keys.filter(CPUProbeSummary.isProbeKey), ["ftP0", "ftPr", "ftE1"])
     }
 
     func testCPUDisplayFallsBackWithoutMultipleValidProbes() {
         for samples in [[], [0, .nan], [85, 255]] as [[Double]] {
             let reading = SensorReading(temperatures: [.cpu: 91], cpuProbes: CPUProbeSummary(samples))
             XCTAssertNil(reading.cpuProbes)
-            XCTAssertEqual(reading.displayTemperature(for: .cpu), 91)
+            XCTAssertEqual(reading.temperature(for: .cpu), 91)
         }
-        XCTAssertNil(SensorReading().displayTemperature(for: .cpu))
+        XCTAssertNil(SensorReading().temperature(for: .cpu))
         let probesOnly = SensorReading(cpuProbes: CPUProbeSummary([60, 80]))
-        XCTAssertEqual(probesOnly.displayTemperature(for: .cpu), 70)
+        XCTAssertEqual(probesOnly.temperature(for: .cpu), 70)
         XCTAssertNil(probesOnly.temperatures[.cpu])
     }
 
@@ -545,7 +551,8 @@ private final class TestFanWriter: FanWriter {
             FanSample(mode: modes[$0], minimum: minimums[$0], maximum: maximums[$0],
                       actual: Double(actual ?? targets[$0]), target: Double(targets[$0]))
         }
-        return FanSnapshot(fans: fans, temperatures: [.cpu: cpu, .gpu: 55, .pmic: 58, .battery: 32, .ssd: 33])
+        let reading = SensorReading(temperatures: [.cpu: cpu, .gpu: 55, .pmic: 58, .battery: 32, .ssd: 33])
+        return FanSnapshot(fans: fans, reading: reading)
     }
 }
 
@@ -655,7 +662,7 @@ final class FanControlTests: XCTestCase {
         for i in 0...1 {
             var fans = snapshot.fans
             fans[i] = FanSample(mode: 0, minimum: 1458, maximum: 4999, actual: 1800, target: 1800)
-            let limited = FanSnapshot(fans: fans, temperatures: snapshot.temperatures)
+            let limited = FanSnapshot(fans: fans, reading: snapshot.reading)
             XCTAssertThrowsError(try session.update(limited, elapsed: 0, writer: writer)) {
                 XCTAssertEqual($0 as? FanStop, .unsupported)
             }
@@ -755,11 +762,11 @@ final class FanControlTests: XCTestCase {
             let writer = TestFanWriter()
             let plan = FanPlan(mode: mode)
             var session = FanSession(plan: plan)
-            let start = FanSnapshot(fans: writer.snapshot().fans, temperatures: readings)
+            let start = FanSnapshot(fans: writer.snapshot().fans, reading: SensorReading(temperatures: readings))
             let targets = plan.targets(at: 100)
             XCTAssertEqual(try session.preflight(start), targets)
             try session.update(start, elapsed: 0, writer: writer)
-            let active = FanSnapshot(fans: writer.snapshot().fans, temperatures: readings)
+            let active = FanSnapshot(fans: writer.snapshot().fans, reading: SensorReading(temperatures: readings))
             try session.update(active, elapsed: 10, writer: writer)
             XCTAssertEqual(writer.targets, targets)
             XCTAssertEqual(writer.modes, [1, 1])
@@ -772,9 +779,9 @@ final class FanControlTests: XCTestCase {
         let sample = TestFanWriter().snapshot(cpu: 99)
         for source in ThermalSource.allCases {
             for invalid: Double? in [nil, .nan, .infinity, 0] {
-                var readings = sample.temperatures
+                var readings = sample.reading.temperatures
                 readings[source] = invalid
-                let snapshot = FanSnapshot(fans: sample.fans, temperatures: readings)
+                let snapshot = FanSnapshot(fans: sample.fans, reading: SensorReading(temperatures: readings))
                 XCTAssertThrowsError(try snapshot.validate()) {
                     XCTAssertEqual($0 as? FanStop, .missing)
                 }
@@ -785,7 +792,7 @@ final class FanControlTests: XCTestCase {
     func testNoClaimOfManualSystemOrUnverifiableFans() {
         let writer = TestFanWriter()
         var session = FanSession(plan: FanPlan())
-        let missing = FanSnapshot(fans: writer.snapshot().fans, temperatures: [:])
+        let missing = FanSnapshot(fans: writer.snapshot().fans, reading: SensorReading())
         for snapshot in [missing, writer.snapshot(actual: 5001), writer.snapshot(cpu: .nan)] {
             XCTAssertThrowsError(try session.update(snapshot, elapsed: 0, writer: writer))
             XCTAssertTrue(session.owned.isEmpty)
@@ -832,6 +839,41 @@ final class FanControlTests: XCTestCase {
         XCTAssertGreaterThanOrEqual(tick, 30)
         XCTAssertEqual(writer.releases, [0, 1, 0])
         XCTAssertEqual(writer.modes, [0, 0])
+        XCTAssertTrue(writer.writes.isEmpty)
+    }
+
+    func testCurveUsesCPUMeanForPreviewPreflightAndLiveTargets() throws {
+        let writer = TestFanWriter()
+        var session = FanSession(plan: FanPlan(mode: .curve))
+        var reading = writer.snapshot(cpu: 91).reading
+        reading.cpuProbes = CPUProbeSummary([0, 60, 72, 93, .nan])
+        let start = FanSnapshot(fans: writer.snapshot().fans, reading: reading)
+        XCTAssertEqual(start.hottestProcessor, 75)
+        XCTAssertEqual(try session.preflight(start), [2500, 2500])
+        try session.update(start, elapsed: 0, writer: writer)
+        XCTAssertEqual(writer.targets, [2500, 2500])
+
+        reading.cpuProbes = CPUProbeSummary([60, 65, 85])
+        try session.update(FanSnapshot(fans: writer.snapshot().fans, reading: reading), elapsed: 1, writer: writer)
+        XCTAssertEqual(writer.targets, [2300, 2300])
+        reading.temperatures[.gpu] = 80
+        try session.update(FanSnapshot(fans: writer.snapshot().fans, reading: reading), elapsed: 2, writer: writer)
+        XCTAssertEqual(writer.targets, [2750, 2750])
+        XCTAssertTrue(session.restore(writer, pause: {}))
+    }
+
+    func testCurveFallsBackToDieAndStillRequiresValidRawSensors() throws {
+        let writer = TestFanWriter()
+        let sample = writer.snapshot(cpu: 80)
+        let session = FanSession(plan: FanPlan(mode: .curve))
+        var reading = sample.reading
+        reading.cpuProbes = CPUProbeSummary([0, 52, .infinity])
+        XCTAssertEqual(try session.preflight(FanSnapshot(fans: sample.fans, reading: reading)), [2750, 2750])
+        reading.cpuProbes = CPUProbeSummary([65, 75])
+        reading.temperatures[.cpu] = nil
+        XCTAssertThrowsError(try session.preflight(FanSnapshot(fans: sample.fans, reading: reading))) {
+            XCTAssertEqual($0 as? FanStop, .missing)
+        }
         XCTAssertTrue(writer.writes.isEmpty)
     }
 

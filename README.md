@@ -62,7 +62,7 @@ The widget reads sensors locally every three seconds while visible. Storage refr
 - The **sparkling dot** marks the hottest CPU sensor at that moment. Its color shifts from green through amber to red as the temperature rises.
 - The **gap** between the fill and the dot shows how far the hottest reading is above average. Hover over the CPU row to see both values in degrees.
 
-If fewer than two CPU sensors report valid readings, SenseArc shows the CPU die temperature alone and hides the dot. The [fan curve](#shape-the-fan-curve) uses the warmer of the CPU die and GPU readings, so its temperature can differ from the widget’s CPU average.
+Each active CPU probe counts once. GPU, PMIC, battery and SSD readings stay separate. With fewer than two valid CPU probes, the widget and [fan curve](#shape-the-fan-curve) fall back to the CPU die reading and the dot disappears.
 
 <details>
 <summary>What the five temperature bars measure</summary>
@@ -96,7 +96,7 @@ The app uses undocumented hardware interfaces. See the [SMC protocol notes](http
 | --- | --- | --- |
 | Boost | 5,000 RPM on both fans, if both support it | No timer |
 | Manual | 1,000–4,000 RPM per fan | Up to 15 minutes |
-| Curve | 1,000–4,000 RPM based on the warmer of the CPU die (`TCMb`) and GPU | No timer |
+| Curve | 1,000–4,000 RPM based on the higher of the CPU and GPU averages | No timer |
 
 Manual and Curve use 50 RPM steps. If a setting falls below a fan’s hardware minimum, SenseArc shows the minimums for your Mac and raises that fan’s target to its minimum. Each fan also keeps its starting speed and system target as a floor.
 
@@ -110,7 +110,9 @@ Closing settings or hiding the widget keeps a session running. Quitting, sleep, 
 
 Select **Curve** and drag a point left or right to change its temperature, or up or down to set its speed. The controls below the graph adjust the selected point by 1°C or 50 RPM. Use **+** and **−** to add or remove points. **Reset curve** restores the six defaults.
 
-The graph supports two to eight points from 40°C to 90°C. The orange marker follows the warmer of the CPU die and GPU readings. Both fans follow the same curve. SenseArc interpolates between points and holds the nearest endpoint outside the curve. Speed can stay level or increase as temperature rises. Your curve saves automatically.
+The orange marker and the fan helper use the higher of two readings, the [CPU average](#reading-the-cpu-bar) and the GPU average. For example, if the CPU averages 75°C, the hottest CPU sensor reads 93°C and the GPU averages 65°C, Curve uses **75°C**. If the GPU rises to 80°C, Curve uses **80°C**. The widget, preview and helper sample independently, so their readings can briefly differ.
+
+The graph supports two to eight points from 40°C to 90°C. Both fans follow the same curve. SenseArc interpolates between points and holds the nearest endpoint outside the curve. Speed can stay level or increase as temperature rises. Your curve saves automatically.
 
 <details>
 <summary>Safeguards, automatic recovery and helper removal</summary>

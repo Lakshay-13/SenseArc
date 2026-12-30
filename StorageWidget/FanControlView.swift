@@ -71,7 +71,8 @@ struct FanControlView: View {
                         rpmSlider("Fan 2", $fans.plan.second)
                     }
                 case .curve:
-                    FanCurveEditor(curve: $fans.plan.curve, temperature: processorTemperature)
+                    FanCurveEditor(curve: $fans.plan.curve, temperature: processorTemperature,
+                                   usesCPUAverage: fans.snapshot?.reading.cpuProbes != nil)
                 }
             }
             .disabled(fans.configuring || (fans.busy && !fans.enabled))
@@ -121,8 +122,8 @@ struct FanControlView: View {
     }
 
     private var processorTemperature: Double? {
-        guard let snapshot = fans.snapshot, snapshot.temperatures[.cpu] != nil,
-              snapshot.temperatures[.gpu] != nil else { return nil }
+        guard let snapshot = fans.snapshot, snapshot.reading.temperatures[.cpu] != nil,
+              snapshot.reading.temperatures[.gpu] != nil else { return nil }
         return snapshot.hottestProcessor
     }
 
