@@ -1,4 +1,5 @@
 import AppKit
+import Combine
 import Security
 import ServiceManagement
 import SwiftUI
@@ -239,6 +240,30 @@ final class StorageWidgetTests: XCTestCase {
             XCTAssertEqual(TemperatureBar.peakCenter(cpu.fraction(10), width: width), 2)
             XCTAssertEqual(TemperatureBar.peakCenter(cpu.fraction(105), width: width), width - 2)
         }
+    }
+
+    @MainActor
+    func testPeakSparklePulsesOnItsOwnLayerUnlessMotionIsReduced() throws {
+        let host = NSHostingView(rootView: PeakSparkle(reduceMotion: false))
+        host.frame = NSRect(x: 0, y: 0, width: 3, height: 3)
+        host.layoutSubtreeIfNeeded()
+        func sparkle(in view: NSView) -> NSImageView? {
+            if let image = view as? NSImageView { return image }
+            for subview in view.subviews {
+                if let image = sparkle(in: subview) { return image }
+            }
+            return nil
+        }
+        let image = try XCTUnwrap(sparkle(in: host))
+        XCTAssertTrue(image.image?.isValid == true)
+        let layer = try XCTUnwrap(image.layer)
+        let pulse = try XCTUnwrap(layer.animation(forKey: "pulse") as? CABasicAnimation)
+        XCTAssertEqual(pulse.keyPath, "opacity")
+        XCTAssertEqual(pulse.repeatCount, .infinity)
+        host.rootView = PeakSparkle(reduceMotion: true)
+        host.layoutSubtreeIfNeeded()
+        XCTAssertNil(layer.animation(forKey: "pulse"))
+        XCTAssertEqual(layer.opacity, 1)
     }
 
     @MainActor
@@ -557,6 +582,23 @@ private final class TestFanWriter: FanWriter {
 }
 
 final class FanControlTests: XCTestCase {
+    @MainActor
+    func testHeartbeatsOnlyPublishVisibleSessionChanges() {
+        let controller = FanController()
+        var messages: [String] = []
+        let observation = controller.$message.dropFirst().sink { messages.append($0) }
+        defer { observation.cancel() }
+        for mode in [FanPlan.Mode.curve, .boost, .manual] {
+            let plan = FanPlan(mode: mode)
+            for elapsed in [0, 0, 0, 1, 1] {
+                controller.updateRunningMessage(for: plan, elapsed: elapsed)
+            }
+        }
+        XCTAssertEqual(messages, ["Curve active", "Boost active · \(5300.formatted()) RPM",
+                                  "Manual · 15m 0s remaining", "Manual · 14m 59s remaining"])
+        XCTAssertFalse(controller.enabled)
+    }
+
     func testRejectsReplacedHelperBeforeAuthorization() throws {
         let product = Bundle(for: Self.self).bundleURL.deletingLastPathComponent().appendingPathComponent("SenseArc.app")
         let copy = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString + ".app")

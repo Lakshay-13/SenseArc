@@ -92,10 +92,11 @@ final class FanController: ObservableObject {
         do {
             guard let smc = SMCReader() else { throw FanStop.unsupported }
             snapshot = try smc.snapshot(reading)
-            unavailable = nil
+            if unavailable != nil { unavailable = nil }
         } catch {
-            snapshot = nil
-            unavailable = error as? FanStop ?? .missing
+            if snapshot != nil { snapshot = nil }
+            let reason = error as? FanStop ?? .missing
+            if unavailable != reason { unavailable = reason }
         }
     }
 
@@ -182,6 +183,18 @@ final class FanController: ObservableObject {
         }
     }
 
+    // The helper still receives every heartbeat. Only publish visible changes to the panel.
+    func updateRunningMessage(for request: FanPlan, elapsed: Int) {
+        let text: String
+        if let duration = request.duration {
+            let remaining = max(0, duration - elapsed)
+            text = "\(request.mode.title) · \(remaining / 60)m \(remaining % 60)s remaining"
+        } else {
+            text = request.mode == .curve ? "Curve active" : "Boost active · \(FanPlan.boostRPM.formatted()) RPM"
+        }
+        if message != text { message = text }
+    }
+
     private func run(releaseOnly: Bool) async -> FanStop? {
         guard let channel = FanLink() else { message = "Couldn’t start the local safety check."; return nil }
         link = channel
@@ -214,15 +227,11 @@ final class FanController: ObservableObject {
             } else if channel.connected && !releaseOnly,
                       let smc = SMCReader(), smc.mode(0) == 1, smc.mode(1) == 1 {
                 if started == nil { started = now }
-                if let duration = request.duration {
-                    let elapsed = (started ?? now).duration(to: now).components.seconds
-                    let remaining = max(0, duration - Int(elapsed))
-                    message = "\(request.mode.title) · \(remaining / 60)m \(remaining % 60)s remaining"
-                } else {
-                    message = request.mode == .curve ? "Curve active" : "Boost active · \(FanPlan.boostRPM.formatted()) RPM"
-                }
+                let elapsed = (started ?? now).duration(to: now).components.seconds
+                updateRunningMessage(for: request, elapsed: Int(elapsed))
             } else if channel.connected || started != nil {
-                message = "Verifying fan modes…"
+                let verifying = "Verifying fan modes…"
+                if message != verifying { message = verifying }
             }
             try? await Task.sleep(for: .milliseconds(400))
         }

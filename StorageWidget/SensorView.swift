@@ -166,10 +166,10 @@ struct TemperatureBar: View {
             .frame(width: Self.dotSize, height: Self.dotSize)
             .background(Circle().fill(.black.opacity(0.5)).padding(-0.5))
             .overlay {
-                Image(systemName: "sparkle")
-                    .font(.system(size: 2.5, weight: .medium))
-                    .foregroundStyle(.white)
-                    .symbolEffect(.pulse, options: .repeating.speed(0.6), isActive: !reduceMotion)
+                PeakSparkle(reduceMotion: reduceMotion)
+                    .frame(width: 3, height: 3)
+                    .allowsHitTesting(false)
+                    .accessibilityHidden(true)
             }
     }
 
@@ -192,6 +192,36 @@ struct TemperatureBar: View {
         }
         .frame(height: 5)
         .clipShape(Capsule())
+    }
+}
+
+// Animate just the sparkle's opacity without asking SwiftUI to lay out the widget every frame.
+struct PeakSparkle: NSViewRepresentable {
+    let reduceMotion: Bool
+
+    func makeNSView(context: Context) -> NSImageView {
+        let view = NSImageView()
+        view.wantsLayer = true
+        view.image = NSImage(systemSymbolName: "sparkle", accessibilityDescription: nil)
+        view.imageScaling = .scaleProportionallyUpOrDown
+        view.contentTintColor = .white
+        return view
+    }
+
+    func updateNSView(_ view: NSImageView, context: Context) {
+        guard let layer = view.layer else { return }
+        if reduceMotion {
+            layer.removeAnimation(forKey: "pulse")
+        } else if layer.animation(forKey: "pulse") == nil {
+            let pulse = CABasicAnimation(keyPath: "opacity")
+            pulse.fromValue = 1
+            pulse.toValue = 0.25
+            pulse.duration = 0.8
+            pulse.autoreverses = true
+            pulse.repeatCount = .infinity
+            pulse.timingFunction = CAMediaTimingFunction(name: .easeInEaseOut)
+            layer.add(pulse, forKey: "pulse")
+        }
     }
 }
 

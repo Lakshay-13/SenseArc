@@ -110,7 +110,9 @@ Closing settings or hiding the widget keeps a session running. Quitting, sleep, 
 
 Select **Curve** and drag a point left or right to change its temperature, or up or down to set its speed. The controls below the graph adjust the selected point by 1°C or 50 RPM. Use **+** and **−** to add or remove points. **Reset curve** restores the six defaults.
 
-The orange marker and the fan helper use the higher of two readings, the [CPU average](#reading-the-cpu-bar) and the GPU average. For example, if the CPU averages 75°C, the hottest CPU sensor reads 93°C and the GPU averages 65°C, Curve uses **75°C**. If the GPU rises to 80°C, Curve uses **80°C**. The widget, preview and helper sample independently, so their readings can briefly differ.
+The orange marker and the fan helper use the higher of two readings, the [CPU average](#reading-the-cpu-bar) and the GPU average. For example, if the CPU averages 75°C, the hottest CPU sensor reads 93°C and the GPU averages 65°C, Curve uses **75°C**. If the GPU rises to 80°C, Curve uses **80°C**.
+
+While Curve is active, the helper checks temperatures about every 0.4 seconds. It rounds the curve to the nearest 50 RPM, applies each fan’s starting minimum and only writes new targets when they change. The graph refreshes about once a second and the desktop widget about every three seconds, so their readings can briefly differ. Closing the graph leaves Curve running at the same rate.
 
 The graph supports two to eight points from 40°C to 90°C. Both fans follow the same curve. SenseArc interpolates between points and holds the nearest endpoint outside the curve. Speed can stay level or increase as temperature rises. Your curve saves automatically.
 
