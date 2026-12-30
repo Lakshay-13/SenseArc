@@ -94,6 +94,10 @@ struct FanSnapshot: Sendable {
     let fans: [FanSample]
     let reading: SensorReading
 
+    var fansResponding: Bool {
+        fans.count == 2 && fans.allSatisfy { $0.valid && abs($0.actual - $0.target) <= 250 }
+    }
+
     var hottestProcessor: Double {
         max(reading.temperature(for: .cpu) ?? 0, reading.temperature(for: .gpu) ?? 0)
     }
@@ -107,8 +111,9 @@ struct FanSnapshot: Sendable {
     }
 }
 
-enum FanStop: String, Error, Sendable {
+enum FanStop: String, Error, Sendable, Codable {
     case finished, stopped, switching, unsupported, missing, busy, higher, refused, changed, stalled, restoreFailed
+    case heartbeatTimeout, linkClosed, invalidHeartbeat, loopDelayed, watchdogLost, helperUnavailable, linkFailed, sleep
 
     var message: String {
         switch self {
@@ -123,6 +128,14 @@ enum FanStop: String, Error, Sendable {
         case .changed: "Fan control changed outside SenseArc."
         case .stalled: "The fans did not reach the requested speeds."
         case .restoreFailed: "Couldn’t verify automatic control. Check both fans and restart your Mac if needed."
+        case .heartbeatTimeout: "The helper waited 1.5 seconds for an app heartbeat."
+        case .linkClosed: "The fan control connection closed."
+        case .invalidHeartbeat: "The helper received an invalid heartbeat."
+        case .loopDelayed: "The helper went two seconds without completing a sensor check."
+        case .watchdogLost: "The fan safety monitor stopped responding."
+        case .helperUnavailable: "The fan helper is unavailable."
+        case .linkFailed: "The app couldn’t reach the fan control connection."
+        case .sleep: "The Mac went to sleep."
         }
     }
 }
@@ -216,7 +229,7 @@ struct FanSession {
                 return
             }
             awaitingTarget = false
-            if snapshot.fans.contains(where: { abs($0.actual - $0.target) > 250 }) {
+            if !snapshot.fansResponding {
                 if elapsed - (offSpeedSince ?? elapsed) >= 6 { throw FanStop.stalled }
                 if offSpeedSince == nil { offSpeedSince = elapsed }
             } else {

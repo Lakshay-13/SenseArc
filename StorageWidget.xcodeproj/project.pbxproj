@@ -32,14 +32,18 @@
 		DB1891C06D7E71EFF5F98CC7 /* Drive.swift in Sources */ = {isa = PBXBuildFile; fileRef = C3B8150EAD76682CC9BEF52B /* Drive.swift */; };
 		DF16D3064880189ABF9C73EA /* WallpaperPalette.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0347C388DA09F530CA4E13AB /* WallpaperPalette.swift */; };
 		72F6ED0A81C04088AC18DBC3 /* FanLink.swift in Sources */ = {isa = PBXBuildFile; fileRef = E936CBEE5FC2471396347629 /* FanLink.swift */; };
+		DEDEC92822BE40B991323ACF /* FanDiagnostics.swift in Sources */ = {isa = PBXBuildFile; fileRef = E4520FAF14854426B210AAF2 /* FanDiagnostics.swift */; };
 		4AF7D3753A7F4DDD9D214C92 /* FanLink.swift in Sources */ = {isa = PBXBuildFile; fileRef = E936CBEE5FC2471396347629 /* FanLink.swift */; };
+		73F320C01E744942BAEE0042 /* FanDiagnostics.swift in Sources */ = {isa = PBXBuildFile; fileRef = E4520FAF14854426B210AAF2 /* FanDiagnostics.swift */; };
 		5B9EA589945047B09E061522 /* FanSafety.swift in Sources */ = {isa = PBXBuildFile; fileRef = FBD3BAF7376B4C67A746D325 /* FanSafety.swift */; };
 		A454DA718D324EB4BEB741AA /* FanCurve.swift in Sources */ = {isa = PBXBuildFile; fileRef = D11C445548E24E1882CB2461 /* FanCurve.swift */; };
 		68CD7234136D4814BB728DAE /* FanSafety.swift in Sources */ = {isa = PBXBuildFile; fileRef = FBD3BAF7376B4C67A746D325 /* FanSafety.swift */; };
 		A454DA718D324EB4BEB741AB /* FanCurve.swift in Sources */ = {isa = PBXBuildFile; fileRef = D11C445548E24E1882CB2461 /* FanCurve.swift */; };
 		86CDD365EA89424B9C61C9AD /* FanController.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7472D624E77B42E1A2682235 /* FanController.swift */; };
+		6E0F7D06F4F64A28B48C98F4 /* FanRetry.swift in Sources */ = {isa = PBXBuildFile; fileRef = 3C5D46F4889F42489FA1E58B /* FanRetry.swift */; };
 		8656807C92C84C61BEAB480E /* FanInstaller.swift in Sources */ = {isa = PBXBuildFile; fileRef = 8E7E97D8A64B4B5DE98890B8 /* FanInstaller.swift */; };
 		0D100A947B864B80860B5752 /* FanController.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7472D624E77B42E1A2682235 /* FanController.swift */; };
+		8B0C17E2AE6E484CAEC76C10 /* FanRetry.swift in Sources */ = {isa = PBXBuildFile; fileRef = 3C5D46F4889F42489FA1E58B /* FanRetry.swift */; };
 		C46ED51D3D6843509AAEAC45 /* FanInstaller.swift in Sources */ = {isa = PBXBuildFile; fileRef = 8E7E97D8A64B4B5DE98890B8 /* FanInstaller.swift */; };
 		449B30702CEC49609F0B0883 /* FanControlView.swift in Sources */ = {isa = PBXBuildFile; fileRef = A561760155784DC1BCC1753E /* FanControlView.swift */; };
 		A454DA718D324EB4BEB741AD /* FanCurveEditor.swift in Sources */ = {isa = PBXBuildFile; fileRef = D21C445548E24E1882CB2461 /* FanCurveEditor.swift */; };
@@ -48,6 +52,7 @@
 		F13E6E1ECC9A49D4AE4344EE /* FanSafety.swift in Sources */ = {isa = PBXBuildFile; fileRef = FBD3BAF7376B4C67A746D325 /* FanSafety.swift */; };
 		A454DA718D324EB4BEB741AC /* FanCurve.swift in Sources */ = {isa = PBXBuildFile; fileRef = D11C445548E24E1882CB2461 /* FanCurve.swift */; };
 		A31728F0164B491C825D1D8C /* FanLink.swift in Sources */ = {isa = PBXBuildFile; fileRef = E936CBEE5FC2471396347629 /* FanLink.swift */; };
+		B35A4132B4054D6781C2C7DE /* FanDiagnostics.swift in Sources */ = {isa = PBXBuildFile; fileRef = E4520FAF14854426B210AAF2 /* FanDiagnostics.swift */; };
 		E71416DCB1E94612BFC0D174 /* SensorReader.swift in Sources */ = {isa = PBXBuildFile; fileRef = 864ABC82160149F98874FA90 /* SensorReader.swift */; };
 /* End PBXBuildFile section */
 
@@ -86,9 +91,11 @@
 		D82B7DA148AA576904B60621 /* AppearanceView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AppearanceView.swift; sourceTree = "<group>"; };
 		D9D5156C637E4F78A3DE9B7F /* SenseArcMark.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SenseArcMark.swift; sourceTree = "<group>"; };
 		E936CBEE5FC2471396347629 /* FanLink.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = FanLink.swift; sourceTree = "<group>"; };
+		E4520FAF14854426B210AAF2 /* FanDiagnostics.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = FanDiagnostics.swift; sourceTree = "<group>"; };
 		FBD3BAF7376B4C67A746D325 /* FanSafety.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = FanSafety.swift; sourceTree = "<group>"; };
 		D11C445548E24E1882CB2461 /* FanCurve.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = FanCurve.swift; sourceTree = "<group>"; };
 		7472D624E77B42E1A2682235 /* FanController.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = FanController.swift; sourceTree = "<group>"; };
+		3C5D46F4889F42489FA1E58B /* FanRetry.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = FanRetry.swift; sourceTree = "<group>"; };
 		8E7E97D8A64B4B5DE98890B8 /* FanInstaller.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = FanInstaller.swift; sourceTree = "<group>"; };
 		A561760155784DC1BCC1753E /* FanControlView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = FanControlView.swift; sourceTree = "<group>"; };
 		D21C445548E24E1882CB2461 /* FanCurveEditor.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = FanCurveEditor.swift; sourceTree = "<group>"; };
@@ -127,9 +134,11 @@
 				8FDF661573C3F9356E3E31B1 /* DriveScanner.swift */,
 				A70245DFD720497FA1D552D3 /* LoginItem.swift */,
 				E936CBEE5FC2471396347629 /* FanLink.swift */,
+				E4520FAF14854426B210AAF2 /* FanDiagnostics.swift */,
 				FBD3BAF7376B4C67A746D325 /* FanSafety.swift */,
 				D11C445548E24E1882CB2461 /* FanCurve.swift */,
 				7472D624E77B42E1A2682235 /* FanController.swift */,
+				3C5D46F4889F42489FA1E58B /* FanRetry.swift */,
 				8E7E97D8A64B4B5DE98890B8 /* FanInstaller.swift */,
 				A561760155784DC1BCC1753E /* FanControlView.swift */,
 				D21C445548E24E1882CB2461 /* FanCurveEditor.swift */,
@@ -271,7 +280,9 @@
 				443E418566B10BEC6A86DD45 /* DriveScanner.swift in Sources */,
 				5102AD8A6EA14FDA8D36B561 /* LoginItem.swift in Sources */,
 				4AF7D3753A7F4DDD9D214C92 /* FanLink.swift in Sources */,
+				73F320C01E744942BAEE0042 /* FanDiagnostics.swift in Sources */,
 				0D100A947B864B80860B5752 /* FanController.swift in Sources */,
+				8B0C17E2AE6E484CAEC76C10 /* FanRetry.swift in Sources */,
 				C46ED51D3D6843509AAEAC45 /* FanInstaller.swift in Sources */,
 				68CD7234136D4814BB728DAE /* FanSafety.swift in Sources */,
 				A454DA718D324EB4BEB741AB /* FanCurve.swift in Sources */,
@@ -294,9 +305,11 @@
 				4DF925FF1898660E99F85EE0 /* DriveScanner.swift in Sources */,
 				5D64BEE6B7C74BE3A84F3352 /* LoginItem.swift in Sources */,
 				72F6ED0A81C04088AC18DBC3 /* FanLink.swift in Sources */,
+				DEDEC92822BE40B991323ACF /* FanDiagnostics.swift in Sources */,
 				5B9EA589945047B09E061522 /* FanSafety.swift in Sources */,
 				A454DA718D324EB4BEB741AA /* FanCurve.swift in Sources */,
 				86CDD365EA89424B9C61C9AD /* FanController.swift in Sources */,
+				6E0F7D06F4F64A28B48C98F4 /* FanRetry.swift in Sources */,
 				8656807C92C84C61BEAB480E /* FanInstaller.swift in Sources */,
 				449B30702CEC49609F0B0883 /* FanControlView.swift in Sources */,
 				A454DA718D324EB4BEB741AD /* FanCurveEditor.swift in Sources */,
@@ -317,6 +330,7 @@
 				F13E6E1ECC9A49D4AE4344EE /* FanSafety.swift in Sources */,
 				A454DA718D324EB4BEB741AC /* FanCurve.swift in Sources */,
 				A31728F0164B491C825D1D8C /* FanLink.swift in Sources */,
+				B35A4132B4054D6781C2C7DE /* FanDiagnostics.swift in Sources */,
 				E71416DCB1E94612BFC0D174 /* SensorReader.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
@@ -414,7 +428,7 @@
 				CODE_SIGN_INJECT_BASE_ENTITLEMENTS = NO;
 				CODE_SIGN_STYLE = Manual;
 				COPY_PHASE_STRIP = NO;
-				CURRENT_PROJECT_VERSION = 23;
+				CURRENT_PROJECT_VERSION = 24;
 				DEBUG_INFORMATION_FORMAT = dwarf;
 				ENABLE_STRICT_OBJC_MSGSEND = YES;
 				ENABLE_TESTABILITY = YES;
@@ -433,7 +447,7 @@
 				GCC_WARN_UNUSED_FUNCTION = YES;
 				GCC_WARN_UNUSED_VARIABLE = YES;
 				MACOSX_DEPLOYMENT_TARGET = 14.0;
-				MARKETING_VERSION = 1.12.1;
+				MARKETING_VERSION = 1.13.0;
 				MTL_ENABLE_DEBUG_INFO = INCLUDE_SOURCE;
 				MTL_FAST_MATH = YES;
 				ONLY_ACTIVE_ARCH = YES;
@@ -503,7 +517,7 @@
 				CODE_SIGN_INJECT_BASE_ENTITLEMENTS = NO;
 				CODE_SIGN_STYLE = Manual;
 				COPY_PHASE_STRIP = NO;
-				CURRENT_PROJECT_VERSION = 23;
+				CURRENT_PROJECT_VERSION = 24;
 				DEBUG_INFORMATION_FORMAT = "dwarf-with-dsym";
 				ENABLE_NS_ASSERTIONS = NO;
 				ENABLE_STRICT_OBJC_MSGSEND = YES;
@@ -516,7 +530,7 @@
 				GCC_WARN_UNUSED_FUNCTION = YES;
 				GCC_WARN_UNUSED_VARIABLE = YES;
 				MACOSX_DEPLOYMENT_TARGET = 14.0;
-				MARKETING_VERSION = 1.12.1;
+				MARKETING_VERSION = 1.13.0;
 				MTL_ENABLE_DEBUG_INFO = NO;
 				MTL_FAST_MATH = YES;
 				PRODUCT_NAME = "$(TARGET_NAME)";

@@ -20,13 +20,16 @@ enum FanService {
 
 enum FanCommand: Codable, Equatable {
     case ping
-    case start(UUID, [Int])
+    case start(UUID, [Int], elapsed: Int = 0)
     case restore(UUID)
 
     static func decode(_ data: Data) -> FanCommand? {
         guard data.count <= 512,
               let command = try? JSONDecoder().decode(Self.self, from: data) else { return nil }
-        if case let .start(_, arguments) = command, FanPlan(arguments: arguments) == nil { return nil }
+        if case let .start(_, arguments, elapsed) = command {
+            guard let plan = FanPlan(arguments: arguments), elapsed >= 0,
+                  elapsed < (plan.duration ?? 1) else { return nil }
+        }
         return command
     }
 }
@@ -36,6 +39,7 @@ enum FanCommand: Codable, Equatable {
 final class FanLink {
     let id: UUID
     private(set) var receivedPlan: FanPlan?
+    private(set) var receiveFailure: FanStop?
     private var listener: Int32 = -1
     private var peer: Int32 = -1
     var connected: Bool { peer >= 0 }
@@ -104,6 +108,7 @@ final class FanLink {
 
     func receive(timeout: Int32) -> Bool {
         receivedPlan = nil
+        receiveFailure = .linkClosed
         guard peer >= 0 else { return false }
         var descriptor = pollfd(fd: peer, events: Int16(POLLIN), revents: 0)
         let deadline = ContinuousClock.now + .milliseconds(timeout)
@@ -114,16 +119,23 @@ final class FanLink {
         repeat {
             let remaining = ContinuousClock.now.duration(to: deadline).components
             let ms = Int32(remaining.seconds * 1000 + remaining.attoseconds / 1_000_000_000_000_000)
-            guard ms > 0, poll(&descriptor, 1, ms) > 0, descriptor.revents == POLLIN else { return false }
+            let ready = ms > 0 ? poll(&descriptor, 1, ms) : 0
+            if ready == 0 { receiveFailure = .heartbeatTimeout; return false }
+            guard ready > 0, descriptor.revents == POLLIN else { return false }
             let count = recv(peer, &bytes, bytes.count, 0)
-            guard count > 0, buffer.count + count <= 512 else { return false }
+            guard count > 0 else { return false }
+            guard buffer.count + count <= 512 else { receiveFailure = .invalidHeartbeat; return false }
             buffer.append(contentsOf: bytes.prefix(count))
         } while buffer.last != 10
+        receiveFailure = .invalidHeartbeat
         guard let latest = buffer.split(separator: 10).last,
               let arguments = try? JSONDecoder().decode([Int].self, from: latest) else { return false }
-        if arguments.isEmpty { return true } // Restore-only heartbeat.
-        receivedPlan = FanPlan(arguments: arguments)
-        return receivedPlan != nil
+        if !arguments.isEmpty {
+            guard let plan = FanPlan(arguments: arguments) else { return false }
+            receivedPlan = plan
+        }
+        receiveFailure = nil
+        return true
     }
 
     func disconnect() {

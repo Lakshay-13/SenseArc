@@ -40,10 +40,11 @@ final class StorageWidgetApp: NSObject, NSApplicationDelegate, NSOpenSavePanelDe
         }
         observe(workspace, name: NSWorkspace.activeSpaceDidChangeNotification) { $0.refreshAppearance() }
         observe(workspace, name: NSWorkspace.willSleepNotification) {
-            $0.fans.stop()
+            $0.fans.willSleep()
             $0.sensors.setActive(false)
         }
         observe(workspace, name: NSWorkspace.didWakeNotification) {
+            $0.fans.didWake()
             $0.sensors.setActive($0.desktop.isVisible && $0.widgetLayout.hasSensors)
         }
         observe(.default, name: NSColor.systemColorsDidChangeNotification) { $0.appearance.refreshTheme() }
@@ -64,7 +65,7 @@ final class StorageWidgetApp: NSObject, NSApplicationDelegate, NSOpenSavePanelDe
     }
 
     func applicationWillTerminate(_ notification: Notification) {
-        fans.stop()
+        fans.stop(quitting: true)
         storage.stop()
         sensors.setActive(false)
         for (center, token) in notifications { center.removeObserver(token) }
@@ -162,6 +163,7 @@ final class StorageWidgetApp: NSObject, NSApplicationDelegate, NSOpenSavePanelDe
         menu.addItem(withTitle: "Move to Top Right", action: #selector(moveToTopRight), keyEquivalent: "").target = self
         menu.addItem(withTitle: "Appearance…", action: #selector(showAppearance), keyEquivalent: ",").target = self
         menu.addItem(withTitle: "Fan Control…", action: #selector(showFanControl), keyEquivalent: "").target = self
+        menu.addItem(withTitle: "Open Fan Log…", action: #selector(showFanLog), keyEquivalent: "").target = self
         menu.addItem(withTitle: "Return Fans to macOS", action: #selector(stopFans), keyEquivalent: "").target = self
         if loginItem.isInstalled {
             loginMenuItem = menu.addItem(withTitle: "Open at Login", action: #selector(toggleLoginItem), keyEquivalent: "")
@@ -221,6 +223,10 @@ final class StorageWidgetApp: NSObject, NSApplicationDelegate, NSOpenSavePanelDe
     }
 
     @objc private func stopFans() { fans.stop() }
+    @objc private func showFanLog() {
+        fans.showLog()
+        if fans.logNotice != nil { showFanControl() }
+    }
 
     @objc private func showAppearance() {
         fans.showingControls = false

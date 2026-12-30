@@ -33,12 +33,18 @@ private final class FanRequest {
     func close() { connection.invalidate() }
 }
 
-// A new session can follow only an explicitly requested and verified handoff.
-// Lost heartbeats, sleep, hardware faults and Manual expiry always turn control off.
+// Only a verified mode switch can continue immediately. A pending retry keeps
+// the switch on so the user can cancel it while macOS controls the fans.
 enum FanControlState {
-    case off, running, switching, stopping, recovering
+    case off, running, switching, stopping, recovering, pausing, waiting
 
-    var enabled: Bool { self == .running || self == .switching }
+    var enabled: Bool { self == .running || self == .switching || self == .waiting || self == .pausing }
+
+    var canEdit: Bool { self == .off || self == .running || self == .switching }
+
+    func shouldRetry(_ reason: FanStop) -> Bool {
+        enabled && reason != .finished && reason != .switching
+    }
 
     func afterRelease(_ reason: FanStop?, automatic: Bool) -> Self {
         self == .switching && reason == .switching && automatic ? .running : .off
@@ -50,6 +56,7 @@ final class FanController: ObservableObject {
     @Published var showingControls = false
     @Published var plan = FanPlan() {
         didSet {
+            if enabled && plan.mode != oldValue.mode { retry.begin(plan.mode) }
             if plan.curve != oldValue.curve {
                 defaults.set(plan.curve.arguments, forKey: Self.curveKey)
             }
@@ -65,6 +72,11 @@ final class FanController: ObservableObject {
     @Published private(set) var unavailable: FanStop?
     private let reader = SensorReader()
     private var link: FanLink?
+    private let retry = FanRetry()
+    private var sleeping = false
+    private var interruption: FanStop?
+    private let log = FanLog.shared
+    @Published var logNotice: String?
 
     init(defaults: UserDefaults = .standard) {
         self.defaults = defaults
@@ -154,32 +166,104 @@ final class FanController: ObservableObject {
     func recover() { start(releaseOnly: true) }
 
     private func start(releaseOnly: Bool) {
-        guard helperReady, !busy, !configuring else { return }
+        guard helperReady, !busy, !configuring, !sleeping else { return }
+        retry.begin(plan.mode)
         state = releaseOnly ? .recovering : .running
+        launch(releaseOnly: releaseOnly, retrying: false)
+    }
+
+    private func launch(releaseOnly: Bool, retrying: Bool) {
         message = "Checking both fans…"
         Task {
-            defer { state = .off }
-            var switching = false
-            repeat {
-                // Let the fans spin down under macOS after leaving a faster mode.
-                // Any safety block other than a high starting speed ends the handoff.
-                let deadline = ContinuousClock.now + .seconds(6)
-                while true {
-                    await refresh()
-                    guard state != .stopping else { message = FanStop.stopped.message; return }
-                    guard !releaseOnly, let reason = blocked else { break }
-                    guard switching, reason == .higher, ContinuousClock.now < deadline else {
-                        message = reason.message
-                        return
-                    }
-                    message = "Waiting for fan speeds to settle…"
-                    try? await Task.sleep(for: .milliseconds(300))
+            let report = await control(releaseOnly: releaseOnly, retrying: retrying)
+            let mode = releaseOnly ? "Restore" : plan.mode.title
+            let trigger = report.reason == .restoreFailed ? report.reason : (interruption ?? report.reason)
+            interruption = nil
+            var nextRetry: Date?
+            if state.shouldRetry(trigger) {
+                nextRetry = scheduleRetry(after: trigger)
+            } else {
+                state = .off
+                message = trigger.message
+            }
+            log.record(trigger, "mode=\(mode) retryAttempt=\(retrying) automatic=\(automatic)"
+                + " nextRetry=\(nextRetry?.ISO8601Format() ?? "none") \(report.details)")
+        }
+    }
+
+    private func control(releaseOnly: Bool, retrying: Bool) async -> FanReport {
+        if retrying {
+            await checkHelper()
+            guard state == .running else { return FanReport(.stopped) }
+            guard helperReady else { return FanReport(.helperUnavailable) }
+        }
+        var switching = false
+        while true {
+            let deadline = ContinuousClock.now + .seconds(6)
+            while true {
+                await refresh()
+                guard state == .running || state == .recovering else { return FanReport(.stopped) }
+                guard !releaseOnly, let reason = blocked else { break }
+                guard switching, reason == .higher, ContinuousClock.now < deadline else {
+                    return FanReport(reason, details: "preflight={\(snapshot?.diagnostics ?? "no sample")}")
                 }
-                let reason = await run(releaseOnly: releaseOnly)
-                guard state.afterRelease(reason, automatic: automatic) == .running else { return }
-                state = .running
-                switching = true
-            } while enabled
+                message = "Waiting for fan speeds to settle…"
+                try? await Task.sleep(for: .milliseconds(300))
+            }
+            if retrying, let snapshot, !snapshot.fansResponding {
+                return FanReport(.stalled, details: "preflight={\(snapshot.diagnostics)}")
+            }
+            let report = await run(releaseOnly: releaseOnly)
+            guard state.afterRelease(report.reason, automatic: automatic) == .running else { return report }
+            retry.begin(plan.mode)
+            state = .running
+            switching = true
+        }
+    }
+
+    @discardableResult
+    private func scheduleRetry(after reason: FanStop) -> Date? {
+        guard retry.canSchedule() else {
+            state = .off
+            message = "Manual ends before the next retry."
+            return nil
+        }
+        state = .waiting
+        if sleeping {
+            message = "Retry paused until wake."
+            return nil
+        }
+        let next = Date.now.addingTimeInterval(TimeInterval(FanRetry.interval.components.seconds))
+        message = "\(reason.message) \(plan.mode.title) retry at \(next.formatted(date: .omitted, time: .standard)). Switch off to cancel."
+        retry.schedule { [weak self] in
+            guard let self, state == .waiting, !sleeping else { return }
+            state = .running
+            launch(releaseOnly: false, retrying: true)
+        }
+        return next
+    }
+
+    func willSleep() {
+        sleeping = true
+        guard enabled else { return }
+        retry.cancel()
+        if state != .waiting {
+            state = .pausing
+            interruption = .sleep
+            link?.disconnect()
+        }
+    }
+
+    func didWake() {
+        sleeping = false
+        if state == .waiting { scheduleRetry(after: .sleep) }
+    }
+
+    func showLog() {
+        if !FileManager.default.fileExists(atPath: log.file.path) {
+            logNotice = "No fan faults have been recorded."
+        } else if !NSWorkspace.shared.open(log.file) {
+            logNotice = "Couldn’t open the fan log."
         }
     }
 
@@ -195,63 +279,73 @@ final class FanController: ObservableObject {
         if message != text { message = text }
     }
 
-    private func run(releaseOnly: Bool) async -> FanStop? {
-        guard let channel = FanLink() else { message = "Couldn’t start the local safety check."; return nil }
+    private func run(releaseOnly: Bool) async -> FanReport {
+        guard let channel = FanLink() else { return FanReport(.linkFailed) }
         link = channel
         defer { channel.disconnect(); link = nil }
         let request = plan
-        let command: FanCommand = releaseOnly ? .restore(channel.id) : .start(channel.id, request.arguments)
+        let offset = retry.elapsed()
+        if !releaseOnly, let duration = request.duration, offset >= duration { return FanReport(.finished) }
+        let command: FanCommand = releaseOnly ? .restore(channel.id) : .start(channel.id, request.arguments, elapsed: offset)
         guard let call = try? FanRequest(command) else {
             helperReady = false
-            message = "Check the installed fan helper."
-            return nil
+            return FanReport(.helperUnavailable)
         }
         defer { call.close() }
-        var started: ContinuousClock.Instant?
+        var started = false
+        var linkError: String?
         var stopping: ContinuousClock.Instant?
         let deadline = ContinuousClock.now + .seconds(6)
         while call.result == nil {
             let now = ContinuousClock.now
             if state == .running || state == .recovering {
-                if !channel.connected && now >= deadline || !channel.pulse(plan: releaseOnly ? nil : plan) {
-                    stop()
+                let timedOut = !channel.connected && now >= deadline
+                if timedOut || !channel.pulse(plan: releaseOnly ? nil : plan) {
+                    linkError = timedOut ? "connectionTimeout" : "sendFailed"
+                    state = releaseOnly ? .stopping : .pausing
+                    channel.disconnect()
                 } else if channel.connected && !releaseOnly && request.mode != plan.mode {
                     // The helper acknowledges only after both fans have been released.
                     state = .switching
                     message = FanStop.switching.message
                 }
             }
-            if state == .stopping || state == .switching {
+            if state == .stopping || state == .pausing || state == .switching {
                 if stopping == nil { stopping = now }
                 if let stopping, now >= stopping + .seconds(15) { break }
             } else if channel.connected && !releaseOnly,
                       let smc = SMCReader(), smc.mode(0) == 1, smc.mode(1) == 1 {
-                if started == nil { started = now }
-                let elapsed = (started ?? now).duration(to: now).components.seconds
-                updateRunningMessage(for: request, elapsed: Int(elapsed))
-            } else if channel.connected || started != nil {
+                started = true
+                updateRunningMessage(for: request, elapsed: retry.elapsed(at: now))
+            } else if channel.connected || started {
                 let verifying = "Verifying fan modes…"
                 if message != verifying { message = verifying }
             }
             try? await Task.sleep(for: .milliseconds(400))
         }
         channel.disconnect()
-        let reason = call.result.flatMap(FanStop.init(rawValue:))
-        if reason == nil { helperReady = false }
+        let report = FanReport.decode(call.result)
+        let reason = report?.reason ?? .helperUnavailable
+        if report == nil { helperReady = false }
         await refresh()
-        if !automatic && (started != nil || releaseOnly || reason == nil || reason == .switching) {
-            message = FanStop.restoreFailed.message
-            return .restoreFailed
-        } else if state == .stopping && reason == .switching {
-            message = FanStop.stopped.message
-        } else {
-            message = reason?.message ?? "Fan helper disconnected. Check fan control."
+        let details = (linkError.map { "link=\($0) " } ?? "") + (report?.details ?? "no helper reply")
+        if !automatic && (started || releaseOnly || report == nil || reason == .switching) {
+            return FanReport(.restoreFailed, details: "reasonBeforeRelease=\(reason.rawValue) \(details)")
         }
-        return reason
+        if state == .stopping && reason != .restoreFailed { return FanReport(.stopped) }
+        return FanReport(reason, details: details)
     }
 
-    func stop() {
+    func stop(quitting: Bool = false) {
         guard busy else { return }
+        retry.cancel()
+        if quitting { log.flush() }
+        interruption = nil
+        if state == .waiting {
+            state = .off
+            message = "Retry cancelled."
+            return
+        }
         state = .stopping
         link?.disconnect()
         message = "Returning fans to macOS…"

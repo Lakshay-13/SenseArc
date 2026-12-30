@@ -1044,6 +1044,133 @@ final class FanControlTests: XCTestCase {
         XCTAssertEqual(FanController(defaults: defaults).plan.curve, FanCurve())
     }
 
+    func testUnexpectedStopsRetryOnlyWhileControlIsRequested() {
+        for state in [FanControlState.running, .pausing, .switching] {
+            for reason in [FanStop.heartbeatTimeout, .linkClosed, .invalidHeartbeat, .loopDelayed, .watchdogLost,
+                           .helperUnavailable, .sleep, .changed, .stalled, .missing, .higher, .busy, .refused] {
+                XCTAssertTrue(state.shouldRetry(reason))
+            }
+            XCTAssertFalse(state.shouldRetry(.finished))
+            XCTAssertFalse(state.shouldRetry(.switching))
+        }
+        for state in [FanControlState.off, .stopping, .recovering] {
+            XCTAssertFalse(state.shouldRetry(.heartbeatTimeout))
+            XCTAssertFalse(state.shouldRetry(.linkClosed))
+        }
+        XCTAssertTrue(FanControlState.waiting.enabled)
+        XCTAssertFalse(FanControlState.waiting.canEdit)
+    }
+
+    @MainActor
+    func testRetryUsesFiveMinutesAndDoesNotResetManualDeadline() {
+        let retry = FanRetry()
+        let start = ContinuousClock.now
+        XCTAssertEqual(FanRetry.interval, .seconds(300))
+        retry.begin(.manual, now: start)
+        XCTAssertTrue(retry.canSchedule(at: start + .seconds(599)))
+        XCTAssertFalse(retry.canSchedule(at: start + .seconds(600)))
+        XCTAssertEqual(retry.elapsed(at: start + .seconds(740)), 740)
+        retry.begin(.curve, now: start)
+        XCTAssertEqual(retry.elapsed(at: start + .seconds(900)), 0)
+        XCTAssertTrue(retry.canSchedule(at: start + .seconds(86_400)))
+        retry.begin(.boost, now: start)
+        XCTAssertTrue(retry.canSchedule(at: start + .seconds(86_400)))
+    }
+
+    @MainActor
+    func testOnlyOneRetryFiresAndCancellationPreventsAStaleAttempt() async throws {
+        let retry = FanRetry { delay in
+            XCTAssertEqual(delay, .seconds(300))
+            try await Task.sleep(for: .milliseconds(10))
+        }
+        var attempts = 0
+        retry.schedule { XCTFail("Replaced retry fired") }
+        retry.schedule {
+            attempts += 1
+            // A blocked retry must wait the entire interval again.
+            retry.schedule { attempts += 1 }
+        }
+        for _ in 0..<100 where attempts < 2 { try await Task.sleep(for: .milliseconds(5)) }
+        XCTAssertEqual(attempts, 2)
+        retry.schedule { attempts += 1 }
+        retry.cancel()
+        try await Task.sleep(for: .milliseconds(40))
+        XCTAssertEqual(attempts, 2)
+    }
+
+    func testRetryRequiresBothFansToBeTracking() throws {
+        let writer = TestFanWriter()
+        XCTAssertTrue(writer.snapshot().fansResponding)
+        XCTAssertFalse(writer.snapshot(actual: 0).fansResponding)
+        XCTAssertFalse(writer.snapshot(actual: 1449).fansResponding)
+        XCTAssertFalse(FanSnapshot(fans: [], reading: SensorReading()).fansResponding)
+        writer.modes[0] = 1
+        XCTAssertThrowsError(try FanSession(plan: FanPlan()).preflight(writer.snapshot())) {
+            XCTAssertEqual($0 as? FanStop, .busy)
+        }
+        XCTAssertTrue(writer.writes.isEmpty)
+    }
+
+    func testManualRetryCarriesAValidatedTimeBudget() throws {
+        let id = UUID()
+        let encoder = JSONEncoder()
+        let manual = FanPlan(mode: .manual)
+        for elapsed in [-1, 900, Int.max] {
+            let payload = try encoder.encode(FanCommand.start(id, manual.arguments, elapsed: elapsed))
+            XCTAssertNil(FanCommand.decode(payload))
+        }
+        let valid = FanCommand.start(id, manual.arguments, elapsed: 899)
+        XCTAssertEqual(FanCommand.decode(try encoder.encode(valid)), valid)
+        for mode in [FanPlan.Mode.boost, .curve] {
+            let payload = try encoder.encode(FanCommand.start(id, FanPlan(mode: mode).arguments, elapsed: 1))
+            XCTAssertNil(FanCommand.decode(payload))
+        }
+    }
+
+    func testHeartbeatTimeoutAndPeerClosureHaveSeparateReasons() throws {
+        let app = try XCTUnwrap(FanLink())
+        let peer = try XCTUnwrap(FanLink(id: app.id, appPID: getpid(), appUID: getuid()))
+        XCTAssertTrue(app.pulse(plan: FanPlan(mode: .curve), expectedUID: getuid()))
+        XCTAssertTrue(peer.receive(timeout: 100))
+        XCTAssertNil(peer.receiveFailure)
+        XCTAssertFalse(peer.receive(timeout: 25))
+        XCTAssertEqual(peer.receiveFailure, .heartbeatTimeout)
+        app.disconnect()
+        XCTAssertFalse(peer.receive(timeout: 100))
+        XCTAssertEqual(peer.receiveFailure, .linkClosed)
+    }
+
+    func testFanReportKeepsTriggerAndBothSpeedsWhileLogRotates() throws {
+        let sample = TestFanWriter().snapshot()
+        let report = FanReport(.heartbeatTimeout, details: "sincePulseMs=1500 \(sample.diagnostics)")
+        let decoded = try XCTUnwrap(FanReport.decode(report.reply))
+        XCTAssertEqual(decoded.reason, .heartbeatTimeout)
+        XCTAssertTrue(decoded.details.contains("CPU=75.0"))
+        XCTAssertTrue(decoded.details.contains("fan1=1700.0/1700.0RPM"))
+        XCTAssertTrue(decoded.details.contains("fan2=1800.0/1800.0RPM"))
+        XCTAssertEqual(FanReport.decode("busy")?.reason, .busy)
+        XCTAssertNil(FanReport.decode("invalid"))
+        let folder = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let log = FanLog(directory: folder, limit: 100)
+        for reason in [FanStop.stopped, .finished, .sleep, .switching] {
+            log.record(reason, "routine")
+        }
+        log.flush()
+        XCTAssertFalse(FileManager.default.fileExists(atPath: log.file.path))
+        log.record(.linkClosed, "first")
+        log.record(decoded.reason, decoded.details)
+        log.record(.stalled, "retryAttempt=true")
+        log.flush()
+        let last = try String(contentsOf: log.file, encoding: .utf8)
+        let previous = try String(contentsOf: log.file.appendingPathExtension("1"), encoding: .utf8)
+        XCTAssertTrue(last.contains("reason=stalled retryAttempt=true"))
+        XCTAssertTrue(previous.contains("sincePulseMs=1500"))
+        XCTAssertFalse(previous.contains("first"))
+        let permissions = try FileManager.default.attributesOfItem(atPath: log.file.path)[.posixPermissions]
+        XCTAssertEqual(permissions as? Int, 0o600)
+    }
+
     func testOnlyExplicitHandoffCanContinueAfterVerifiedRelease() {
         for state: FanControlState in [.off, .running, .switching, .recovering, .stopping] {
             XCTAssertEqual(state.enabled, state == .running || state == .switching)
@@ -1109,6 +1236,7 @@ final class FanControlTests: XCTestCase {
         invalid.second = 5001
         XCTAssertTrue(app.pulse(plan: invalid, expectedUID: getuid()))
         XCTAssertFalse(peer.receive(timeout: 100))
+        XCTAssertEqual(peer.receiveFailure, .invalidHeartbeat)
         XCTAssertNil(peer.receivedPlan)
         let writer = TestFanWriter()
         var session = FanSession(plan: FanPlan(mode: .manual))

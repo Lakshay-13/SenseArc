@@ -16,11 +16,15 @@ struct FanControlView: View {
                     .toggleStyle(.switch)
                     .disabled(!fans.enabled && (fans.busy || fans.configuring || !fans.helperReady || fans.blocked != nil))
                     .accessibilityIdentifier("fan-enabled")
-                    .help("The selected mode stays active at high temperatures. Turn off to return both fans to macOS.")
+                    .help("Unexpected stops retry every five minutes. Turn off to cancel retries and return both fans to macOS.")
                 if fans.hasHelper {
                     Menu {
+                        Button("Open Fan Log…") { fans.showLog() }
+                        Divider()
                         Button("Repair Fan Helper…") { fans.configureHelper() }
+                            .disabled(fans.busy)
                         Button("Remove Fan Helper…") { fans.configureHelper(removing: true) }
+                            .disabled(fans.busy)
                     } label: {
                         Image(systemName: "ellipsis.circle")
                     }
@@ -28,7 +32,7 @@ struct FanControlView: View {
                     .menuIndicator(.hidden)
                     .fixedSize()
                     .accessibilityLabel("Manage fan helper")
-                    .disabled(fans.busy || fans.configuring)
+                    .disabled(fans.configuring)
                 }
             }
             HStack(spacing: 18) {
@@ -51,7 +55,7 @@ struct FanControlView: View {
                 }
                 .pickerStyle(.segmented)
                 .labelsHidden()
-                .disabled(fans.configuring || (fans.busy && !fans.enabled))
+                .disabled(fans.configuring || !fans.state.canEdit)
                 .accessibilityIdentifier("fan-profile")
                 Spacer()
                 if let sessionSummary {
@@ -75,7 +79,7 @@ struct FanControlView: View {
                                    usesCPUAverage: fans.snapshot?.reading.cpuProbes != nil)
                 }
             }
-            .disabled(fans.configuring || (fans.busy && !fans.enabled))
+            .disabled(fans.configuring || !fans.state.canEdit)
             .frame(maxWidth: .infinity, alignment: .leading)
             if let minimumHint {
                 Text(minimumHint)
@@ -94,7 +98,7 @@ struct FanControlView: View {
             }
             if fans.configuring {
                 ProgressView().controlSize(.small)
-            } else if !fans.helperReady {
+            } else if !fans.helperReady && !fans.busy {
                 Button(fans.hasHelper ? "Reconnect Fan Helper…" : "Install Fan Helper…") { fans.configureHelper() }
                     .accessibilityIdentifier("fan-install")
                     .disabled(fans.snapshot == nil)
@@ -104,6 +108,13 @@ struct FanControlView: View {
             }
         }
         .controlSize(.regular)
+        .alert("Fan fault log", isPresented: Binding(get: { fans.logNotice != nil }, set: {
+            if !$0 { fans.logNotice = nil }
+        })) {
+            Button("OK") { fans.logNotice = nil }
+        } message: {
+            Text(fans.logNotice ?? "")
+        }
         .task {
             await fans.checkHelper()
             while !Task.isCancelled {
@@ -114,8 +125,9 @@ struct FanControlView: View {
     }
 
     private var status: String {
+        if fans.state == .waiting { return fans.automatic ? "macOS · Retry pending" : "Retry pending" }
         if fans.state == .switching { return "Switching…" }
-        if fans.state == .stopping || fans.state == .recovering { return "Releasing…" }
+        if fans.state == .stopping || fans.state == .recovering || fans.state == .pausing { return "Releasing…" }
         if fans.automatic { return fans.enabled ? "Starting…" : "macOS automatic" }
         if fans.snapshot == nil { return "Checking…" }
         return fans.enabled ? "SenseArc" : "Manual mode"

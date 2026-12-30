@@ -104,7 +104,13 @@ While control is on, changes to Manual speeds or curve points apply live. Editin
 
 **SenseArc has no temperature or thermal pressure cutoff.** Manual and Boost keep their targets as temperatures rise. Above the last curve point, Curve holds that point’s speed. A low setting may provide too little cooling under load. Turn off **Fan control** to restore automatic cooling.
 
-Closing settings or hiding the widget keeps a session running. Quitting, sleep, lost contact with the app or missing sensor data ends control. The switch stays off after a safety stop and at login.
+Closing settings or hiding the widget keeps a session running. After an unexpected stop, SenseArc releases the fans and shows **Retry pending** with the next check time. Every five minutes it checks the helper, sensors, both fan modes and speed limits again. It only resumes if both fans are available, tracking their current targets within 250 RPM and able to accept the requested speeds. If a check fails, SenseArc waits another five minutes.
+
+Switch off **Fan control**, choose **Return Fans to macOS** or quit SenseArc to cancel retries. Sleep releases the fans and pauses retries until five minutes after wake. Manual keeps its original 15-minute deadline, including time spent waiting. SenseArc starts with control off at login.
+
+### Fan fault log
+
+Choose **Open Fan Log…** from the menu bar or the **…** menu in Fan control. SenseArc creates `~/Library/Logs/SenseArc/Fans.log` only on a fault. Entries include the UTC time, reason and next retry when scheduled. When available, the helper includes heartbeat timing, the last temperatures and each fan’s measured and target RPM. A blocked retry records the failed check. Normal sampling, successful starts, mode changes and routine stops add no entries. The log rotates at 256 KiB and keeps one previous file locally.
 
 ### Shape the fan curve
 
