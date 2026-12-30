@@ -94,9 +94,9 @@ The app uses undocumented hardware interfaces. See the [SMC protocol notes](http
 
 | Mode | Target | Duration |
 | --- | --- | --- |
-| Boost | 5,000 RPM on both fans, if both support it | No timer |
-| Manual | 1,000–4,000 RPM per fan | Up to 15 minutes |
-| Curve | 1,000–4,000 RPM based on the higher of the CPU and GPU averages | No timer |
+| Boost | 5,300 RPM on both fans, if both support it | No timer |
+| Manual | 1,000–5,000 RPM per fan | Up to 15 minutes |
+| Curve | 1,000–5,000 RPM based on the higher of the CPU and GPU averages | No timer |
 
 Manual and Curve use 50 RPM steps. If a setting falls below a fan’s hardware minimum, SenseArc shows the minimums for your Mac and raises that fan’s target to its minimum. Each fan also keeps its starting speed and system target as a floor.
 

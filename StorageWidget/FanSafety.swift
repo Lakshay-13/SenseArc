@@ -14,9 +14,9 @@ struct FanPlan: Equatable, Sendable {
         }
     }
 
-    static let adjustableRPM = 1000...4000
+    static let adjustableRPM = 1000...5000
     static let rpmStep = 50
-    static let boostRPM = 5000
+    static let boostRPM = 5300
     var mode: Mode = .boost
     var first = 2500
     var second = 2500
