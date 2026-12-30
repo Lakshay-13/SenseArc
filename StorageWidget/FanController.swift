@@ -175,8 +175,8 @@ final class FanController: ObservableObject {
     private func launch(releaseOnly: Bool, retrying: Bool) {
         message = "Checking both fans…"
         Task {
-            let report = await control(releaseOnly: releaseOnly, retrying: retrying)
-            let mode = releaseOnly ? "Restore" : plan.mode.title
+            let (report, activeMode) = await control(releaseOnly: releaseOnly, retrying: retrying)
+            let mode = releaseOnly ? "Restore" : activeMode.title
             let trigger = report.reason == .restoreFailed ? report.reason : (interruption ?? report.reason)
             interruption = nil
             var nextRetry: Date?
@@ -186,35 +186,37 @@ final class FanController: ObservableObject {
                 state = .off
                 message = trigger.message
             }
-            log.record(trigger, "mode=\(mode) retryAttempt=\(retrying) automatic=\(automatic)"
+            log.record(trigger, "mode=\(mode) selectedMode=\(plan.mode.title) retryAttempt=\(retrying) automatic=\(automatic)"
                 + " nextRetry=\(nextRetry?.ISO8601Format() ?? "none") \(report.details)")
         }
     }
 
-    private func control(releaseOnly: Bool, retrying: Bool) async -> FanReport {
+    private func control(releaseOnly: Bool, retrying: Bool) async -> (FanReport, FanPlan.Mode) {
         if retrying {
             await checkHelper()
-            guard state == .running else { return FanReport(.stopped) }
-            guard helperReady else { return FanReport(.helperUnavailable) }
+            guard state == .running else { return (FanReport(.stopped), plan.mode) }
+            guard helperReady else { return (FanReport(.helperUnavailable), plan.mode) }
         }
         var switching = false
         while true {
             let deadline = ContinuousClock.now + .seconds(6)
             while true {
                 await refresh()
-                guard state == .running || state == .recovering else { return FanReport(.stopped) }
+                guard state == .running || state == .recovering else { return (FanReport(.stopped), plan.mode) }
                 guard !releaseOnly, let reason = blocked else { break }
-                guard switching, reason == .higher, ContinuousClock.now < deadline else {
-                    return FanReport(reason, details: "preflight={\(snapshot?.diagnostics ?? "no sample")}")
+                guard switching, reason == .higher || reason == .settling, ContinuousClock.now < deadline else {
+                    return (FanReport(reason, details: "preflight={\(snapshot?.diagnostics ?? "no sample")}"), plan.mode)
                 }
                 message = "Waiting for fan speeds to settle…"
                 try? await Task.sleep(for: .milliseconds(300))
             }
             if retrying, let snapshot, !snapshot.fansResponding {
-                return FanReport(.stalled, details: "preflight={\(snapshot.diagnostics)}")
+                return (FanReport(.stalled, details: "preflight={\(snapshot.diagnostics)}"), plan.mode)
             }
+            // A mode switch can change the selection before the old helper session replies.
+            let activeMode = plan.mode
             let report = await run(releaseOnly: releaseOnly)
-            guard state.afterRelease(report.reason, automatic: automatic) == .running else { return report }
+            guard state.afterRelease(report.reason, automatic: automatic) == .running else { return (report, activeMode) }
             retry.begin(plan.mode)
             state = .running
             switching = true

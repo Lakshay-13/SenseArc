@@ -100,19 +100,21 @@ The app uses undocumented hardware interfaces. See the [SMC protocol notes](http
 
 **Fan 2 follows Fan 1 at 1.08× in every mode.** For example, setting Fan 1 to 2,500 RPM gives Fan 2 a target of 2,700 RPM. SenseArc rounds down to whole RPM. This matches the automatic targets observed on a 16-inch M3 Max MacBook Pro. Other Macs may use different ratios under macOS control.
 
-Manual and Curve adjust Fan 1 in 50 RPM steps. Your saved curve points still set Fan 1’s speed. SenseArc raises the pair together when needed to respect both hardware minimums and starting speeds. If either fan cannot reach its target within its reported limits, SenseArc declines the pair.
+Manual and Curve adjust Fan 1 in 50 RPM steps. Your saved curve points still set Fan 1’s speed. SenseArc raises the pair together to respect both hardware minimums and the system targets at startup. If either fan cannot reach its target within its reported limits, SenseArc declines the pair.
 
 The panel shows each fan’s measured speed above its target. With control off, the targets preview your settings. While control is on, changes to the Manual slider or curve points apply live. Editing Manual leaves its 15-minute deadline unchanged.
 
 **SenseArc has no temperature or thermal pressure cutoff.** Manual and Boost keep their targets as temperatures rise. Above the last curve point, Curve holds that point’s speed. A low setting may provide too little cooling under load. Turn off **Fan control** to restore automatic cooling.
 
-Closing settings or hiding the widget keeps a session running. After an unexpected stop, SenseArc releases the fans and shows **Retry pending** with the next check time. Every five minutes it checks the helper, sensors, both fan modes and speed limits again. It only resumes if both fans are available, tracking their current targets within 250 RPM and able to accept the requested speeds. If a check fails, SenseArc waits another five minutes.
+Closing settings or hiding the widget keeps a session running. After an unexpected stop, SenseArc releases the fans and shows **Retry pending** with the next check time. Every five minutes it checks the helper, sensors, fan modes and speed limits again. A retry waits another five minutes if either fan fails a check or is currently short of its speed target under the rule below.
+
+**Speed checks are per fan.** A valid reading above target or above 3,000 RPM does not end control. At or below 3,000 RPM, a fan must stay more than 100 RPM below its target for six continuous seconds to trigger a handoff. Each fan’s timer resets when it recovers. Hardware limits, target confirmation, sensor validation and firmware takeover checks apply at every speed.
 
 Switch off **Fan control**, choose **Return Fans to macOS** or quit SenseArc to cancel retries. Sleep releases the fans and pauses retries until five minutes after wake. Manual keeps its original 15-minute deadline, including time spent waiting. SenseArc starts with control off at login.
 
 ### Fan fault log
 
-Choose **Open Fan Log…** from the menu bar or the **…** menu in Fan control. SenseArc creates `~/Library/Logs/SenseArc/Fans.log` only on a fault. Entries include the UTC time, reason and next retry when scheduled. When available, the helper includes heartbeat timing, the last temperatures and each fan’s measured and target RPM. A blocked retry records the failed check. Normal sampling, successful starts, mode changes and routine stops add no entries. The log rotates at 256 KiB and keeps one previous file locally.
+Choose **Open Fan Log…** from the menu bar or the **…** menu in Fan control. SenseArc creates `~/Library/Logs/SenseArc/Fans.log` only on a fault. Entries include the UTC time, reason, active and selected modes, and next retry when scheduled. When available, the helper includes heartbeat timing, the last temperatures and each fan’s measured and target RPM. A blocked retry records the failed check. Normal sampling, successful starts, mode changes and routine stops add no entries. The log rotates at 256 KiB and keeps one previous file locally.
 
 ### Shape the fan curve
 
@@ -120,14 +122,14 @@ Select **Curve** and drag a point left or right to change its temperature, or up
 
 The orange marker and the fan helper use the higher of two readings, the [CPU average](#reading-the-cpu-bar) and the GPU average. For example, if the CPU averages 75°C, the hottest CPU sensor reads 93°C and the GPU averages 65°C, Curve uses **75°C**. If the GPU rises to 80°C, Curve uses **80°C**.
 
-While Curve is active, the helper checks temperatures about every 0.4 seconds. It rounds Fan 1’s speed to the nearest 50 RPM, applies the starting minimum for the pair and calculates Fan 2’s speed. It only writes new targets when they change. The graph refreshes about once a second and the desktop widget about every three seconds, so their readings can briefly differ. Closing the graph leaves Curve running at the same rate.
+While Curve is active, the helper checks temperatures about every 0.4 seconds. It rounds Fan 1’s speed to the nearest 50 RPM, applies the starting minimum for the pair and calculates Fan 2’s speed. Increases and edits apply immediately. To avoid repeated speed changes during brief temperature dips, Curve waits for two seconds of lower readings before reducing speed. The graph refreshes about once a second and the desktop widget about every three seconds, so their readings can briefly differ. Closing the graph leaves Curve running at the same rate.
 
 The graph supports two to eight points from 40°C to 90°C. SenseArc interpolates between points and holds the nearest endpoint outside the curve. Speed can stay level or increase as temperature rises. Your curve saves automatically.
 
 <details>
 <summary>Safeguards, automatic recovery and helper removal</summary>
 
-- SenseArc checks both fans before claiming either one. It refuses a target outside a fan’s reported range or below its current speed or system target. Actual speeds can fluctuate.
+- SenseArc checks both fans before claiming either one. It refuses a target outside a fan’s reported range or below its system target. When switching from Boost, the measured speed can take time to fall even after macOS has lowered its target. Above 3,000 RPM this temporary speed does not set the starting minimum.
 - The helper ends the session if the system takes over, a fan fails to follow its target, or a required sensor reading becomes unavailable or invalid.
 - The helper checks for delayed changes for at least three seconds after release. A watchdog can restore automatic mode if the controller stops responding. If a fan stays in manual mode, quit other controllers and choose **Restore Automatic Control…**. This releases both manual fans. Restart the Mac if you can’t verify automatic mode.
 - The system helper is installed in `/Library/PrivilegedHelperTools` and registered with launchd. It does not store your password. An update that changes the app signature requires **Reconnect Fan Helper…**.

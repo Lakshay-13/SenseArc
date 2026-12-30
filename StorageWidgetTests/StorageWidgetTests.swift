@@ -570,10 +570,10 @@ private final class TestFanWriter: FanWriter {
         return true
     }
 
-    func snapshot(cpu: Double = 75, actual: Int? = nil) -> FanSnapshot {
+    func snapshot(cpu: Double = 75, actual: Int? = nil, speeds: [Double]? = nil) -> FanSnapshot {
         let fans = (0...1).map {
             FanSample(mode: modes[$0], minimum: minimums[$0], maximum: maximums[$0],
-                      actual: Double(actual ?? targets[$0]), target: Double(targets[$0]))
+                      actual: speeds?[$0] ?? Double(actual ?? targets[$0]), target: Double(targets[$0]))
         }
         let reading = SensorReading(temperatures: [.cpu: cpu, .gpu: 55, .pmic: 58, .battery: 32, .ssd: 33])
         return FanSnapshot(fans: fans, reading: reading)
@@ -778,6 +778,10 @@ final class FanControlTests: XCTestCase {
             XCTAssertEqual(writer.targets, [5000, 5400])
             try session.update(writer.snapshot(cpu: 85), elapsed: 10, writer: writer)
             try session.update(writer.snapshot(cpu: 60), elapsed: 11, writer: writer, livePlan: initialPlan)
+            if mode == .curve {
+                XCTAssertEqual(writer.targets, [5000, 5400])
+                try session.update(writer.snapshot(cpu: 60), elapsed: 13, writer: writer)
+            }
             XCTAssertEqual(writer.targets, [1350, 1458])
             XCTAssertTrue(session.restore(writer, pause: {}))
         }
@@ -791,7 +795,7 @@ final class FanControlTests: XCTestCase {
         let session = FanSession(plan: plan)
         XCTAssertEqual(try session.preflight(writer.snapshot(actual: 1362)), [1362, 1470])
         XCTAssertThrowsError(try session.preflight(writer.snapshot(actual: 2100))) {
-            XCTAssertEqual($0 as? FanStop, .higher)
+            XCTAssertEqual($0 as? FanStop, .settling)
         }
         writer.targets[0] = 1380
         XCTAssertThrowsError(try session.preflight(writer.snapshot())) {
@@ -843,20 +847,37 @@ final class FanControlTests: XCTestCase {
         }
     }
 
-    func testOverspeedGuardStaysSpecificToEachMode() throws {
+    func testLoggedBoostOvershootAllowsCurveHandoff() throws {
+        let writer = TestFanWriter()
+        writer.maximums = [5349, 5777]
+        var session = FanSession(plan: FanPlan(mode: .boost))
+        try session.update(writer.snapshot(), elapsed: 0, writer: writer)
+        let observed = writer.snapshot(cpu: 73.6, speeds: [5403.9, 5659.3])
+        XCTAssertEqual(writer.targets, [5300, 5724])
+        try session.update(observed, elapsed: 33, writer: writer)
+        XCTAssertThrowsError(try session.update(observed, elapsed: 33.576, writer: writer,
+                                                livePlan: FanPlan(mode: .curve))) {
+            XCTAssertEqual($0 as? FanStop, .switching)
+        }
+        XCTAssertTrue(session.restore(writer, pause: {}))
+        XCTAssertEqual(writer.modes, [0, 0])
+    }
+
+    func testMeasuredOvershootDoesNotEndAnyMode() throws {
         for (mode, actual) in [(FanPlan.Mode.boost, 5401), (.manual, 5101), (.curve, 5101)] {
             let writer = TestFanWriter()
             var session = FanSession(plan: FanPlan(mode: mode))
             try session.update(writer.snapshot(), elapsed: 0, writer: writer)
-            XCTAssertThrowsError(try session.update(writer.snapshot(actual: actual), elapsed: 1, writer: writer)) {
-                XCTAssertEqual($0 as? FanStop, .higher)
+            for elapsed in [1.0, 8.0] {
+                try session.update(writer.snapshot(actual: actual), elapsed: elapsed, writer: writer)
             }
+            XCTAssertEqual(writer.writes.count, 2)
             XCTAssertTrue(session.restore(writer, pause: {}))
             XCTAssertEqual(writer.modes, [0, 0])
         }
     }
 
-    func testLinkedFanOverspeedLimitAllowsItsOwnTargetAndDetectsExcess() throws {
+    func testLinkedFanCanOvershootWithoutChangingCommandLimits() throws {
         for (mode, limit) in [(FanPlan.Mode.boost, 5724), (.manual, 5400), (.curve, 5400)] {
             let writer = TestFanWriter()
             var plan = FanPlan(mode: mode)
@@ -870,11 +891,88 @@ final class FanControlTests: XCTestCase {
             fans[1] = FanSample(mode: 1, minimum: 1458, maximum: 5777,
                                 actual: Double(limit + 101), target: Double(limit))
             let high = FanSnapshot(fans: fans, reading: sample.reading)
-            XCTAssertThrowsError(try session.update(high, elapsed: 2, writer: writer)) {
-                XCTAssertEqual($0 as? FanStop, .higher)
-            }
+            try session.update(high, elapsed: 2, writer: writer)
+            try session.update(high, elapsed: 9, writer: writer)
+            XCTAssertEqual(writer.targets[1], limit)
+            XCTAssertFalse(plan.allowedRPM(for: 1).contains(limit + 1))
             XCTAssertTrue(session.restore(writer, pause: {}))
         }
+    }
+
+    func testCoastingFromBoostDoesNotBlockCurveOrOverrideSystemDemand() throws {
+        let writer = TestFanWriter()
+        writer.maximums = [5349, 5777]
+        let curve = FanSession(plan: FanPlan(mode: .curve))
+        let coast = writer.snapshot(speeds: [5403.9, 5659.3])
+        XCTAssertTrue(coast.fansResponding)
+        XCTAssertEqual(try curve.preflight(coast), [2500, 2700])
+        writer.targets = [3500, 3780]
+        XCTAssertThrowsError(try curve.preflight(writer.snapshot())) {
+            XCTAssertEqual($0 as? FanStop, .higher)
+        }
+    }
+
+    func testOnlySustainedLowSpeedShortfallTripsAtOrBelowThreeThousand() throws {
+        let writer = TestFanWriter()
+        var session = FanSession(plan: FanPlan(mode: .boost))
+        try session.update(writer.snapshot(), elapsed: 0, writer: writer)
+        let high = writer.snapshot(speeds: [3000.1, 3100])
+        XCTAssertTrue(high.fansResponding)
+        try session.update(high, elapsed: 1, writer: writer)
+        try session.update(high, elapsed: 20, writer: writer)
+        let low = writer.snapshot(speeds: [3000, 5724])
+        XCTAssertFalse(low.fansResponding)
+        try session.update(low, elapsed: 21, writer: writer)
+        try session.update(low, elapsed: 26.99, writer: writer)
+        XCTAssertThrowsError(try session.update(low, elapsed: 27, writer: writer)) {
+            XCTAssertEqual($0 as? FanStop, .stalled)
+        }
+        XCTAssertTrue(session.restore(writer, pause: {}))
+    }
+
+    func testShortfallTimerResetsOnRecoveryAndIsIndependentPerFan() throws {
+        let writer = TestFanWriter()
+        var session = FanSession(plan: FanPlan(mode: .manual))
+        try session.update(writer.snapshot(), elapsed: 0, writer: writer)
+        let within = writer.snapshot(speeds: [2400, 2804])
+        XCTAssertTrue(within.fansResponding)
+        try session.update(within, elapsed: 1, writer: writer)
+        try session.update(within, elapsed: 10, writer: writer)
+        let first = writer.snapshot(speeds: [2396, 2700])
+        let second = writer.snapshot(speeds: [2604, 2596])
+        try session.update(first, elapsed: 11, writer: writer)
+        try session.update(second, elapsed: 16, writer: writer)
+        try session.update(second, elapsed: 18, writer: writer)
+        try session.update(within, elapsed: 20, writer: writer)
+        try session.update(second, elapsed: 21, writer: writer)
+        try session.update(second, elapsed: 26, writer: writer)
+        XCTAssertThrowsError(try session.update(second, elapsed: 27, writer: writer)) {
+            XCTAssertEqual($0 as? FanStop, .stalled)
+        }
+        XCTAssertTrue(session.restore(writer, pause: {}))
+    }
+
+    func testCurveWaitsForSustainedDropButRespondsImmediatelyToHeatAndEdits() throws {
+        let writer = TestFanWriter()
+        var plan = FanPlan(mode: .curve)
+        var session = FanSession(plan: plan)
+        try session.update(writer.snapshot(), elapsed: 0, writer: writer)
+        for tick in 1...10 {
+            let cpu = tick.isMultiple(of: 2) ? 75.0 : 74.0
+            try session.update(writer.snapshot(cpu: cpu), elapsed: Double(tick) * 0.4, writer: writer)
+        }
+        XCTAssertEqual(writer.writes, [2500, 2700])
+        try session.update(writer.snapshot(cpu: 80), elapsed: 4.4, writer: writer)
+        XCTAssertEqual(writer.targets, [2750, 2970])
+        try session.update(writer.snapshot(cpu: 74), elapsed: 5, writer: writer)
+        try session.update(writer.snapshot(cpu: 75), elapsed: 6.9, writer: writer)
+        XCTAssertEqual(writer.targets, [2750, 2970])
+        try session.update(writer.snapshot(cpu: 75), elapsed: 7, writer: writer)
+        XCTAssertEqual(writer.targets, [2500, 2700])
+        plan.curve.move(3, temperature: 75, rpm: 2350)
+        try session.update(writer.snapshot(), elapsed: 7.4, writer: writer, livePlan: plan)
+        XCTAssertEqual(writer.targets, [2350, 2538])
+        XCTAssertTrue(session.restore(writer, pause: {}))
     }
 
     func testManualEndsAfterFifteenMinutesAndHandsBothFansBack() throws {
@@ -929,7 +1027,7 @@ final class FanControlTests: XCTestCase {
         let writer = TestFanWriter()
         var session = FanSession(plan: FanPlan())
         let missing = FanSnapshot(fans: writer.snapshot().fans, reading: SensorReading())
-        for snapshot in [missing, writer.snapshot(actual: 5301), writer.snapshot(cpu: .nan)] {
+        for snapshot in [missing, writer.snapshot(actual: 6000), writer.snapshot(cpu: .nan)] {
             XCTAssertThrowsError(try session.update(snapshot, elapsed: 0, writer: writer))
             XCTAssertTrue(session.owned.isEmpty)
         }
@@ -991,9 +1089,11 @@ final class FanControlTests: XCTestCase {
 
         reading.cpuProbes = CPUProbeSummary([60, 65, 85])
         try session.update(FanSnapshot(fans: writer.snapshot().fans, reading: reading), elapsed: 1, writer: writer)
+        XCTAssertEqual(writer.targets, [2500, 2700])
+        try session.update(FanSnapshot(fans: writer.snapshot().fans, reading: reading), elapsed: 3, writer: writer)
         XCTAssertEqual(writer.targets, [2300, 2484])
         reading.temperatures[.gpu] = 80
-        try session.update(FanSnapshot(fans: writer.snapshot().fans, reading: reading), elapsed: 2, writer: writer)
+        try session.update(FanSnapshot(fans: writer.snapshot().fans, reading: reading), elapsed: 3.4, writer: writer)
         XCTAssertEqual(writer.targets, [2750, 2970])
         XCTAssertTrue(session.restore(writer, pause: {}))
     }
@@ -1023,6 +1123,8 @@ final class FanControlTests: XCTestCase {
         try session.update(writer.snapshot(cpu: 85), elapsed: 900, writer: writer)
         XCTAssertEqual(writer.targets, [2900, 3132])
         try session.update(writer.snapshot(cpu: 40), elapsed: 3600, writer: writer)
+        XCTAssertEqual(writer.targets, [2900, 3132])
+        try session.update(writer.snapshot(cpu: 40), elapsed: 3602, writer: writer)
         XCTAssertEqual(writer.targets, [1900, 2052]) // GPU is warmer at 55°C.
         try session.update(writer.snapshot(cpu: 60), elapsed: 86_400, writer: writer)
         XCTAssertEqual(writer.targets, [2000, 2160])
@@ -1041,6 +1143,7 @@ final class FanControlTests: XCTestCase {
         var session = FanSession(plan: plan)
         try session.update(writer.snapshot(cpu: 80), elapsed: 0, writer: writer)
         try session.update(writer.snapshot(cpu: 40), elapsed: 1, writer: writer)
+        try session.update(writer.snapshot(cpu: 40), elapsed: 3, writer: writer)
         XCTAssertEqual(writer.targets, [1700, 1836])
         writer.modes[0] = 0
         XCTAssertThrowsError(try session.update(writer.snapshot(), elapsed: 950, writer: writer)) {
@@ -1141,7 +1244,7 @@ final class FanControlTests: XCTestCase {
     func testUnexpectedStopsRetryOnlyWhileControlIsRequested() {
         for state in [FanControlState.running, .pausing, .switching] {
             for reason in [FanStop.heartbeatTimeout, .linkClosed, .invalidHeartbeat, .loopDelayed, .watchdogLost,
-                           .helperUnavailable, .sleep, .changed, .stalled, .missing, .higher, .busy, .refused] {
+                           .helperUnavailable, .sleep, .changed, .stalled, .missing, .higher, .settling, .busy, .refused] {
                 XCTAssertTrue(state.shouldRetry(reason))
             }
             XCTAssertFalse(state.shouldRetry(.finished))

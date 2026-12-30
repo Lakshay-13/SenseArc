@@ -93,8 +93,18 @@ struct FanSample: Sendable {
     let actual: Double
     let target: Double
 
+    private static let speedCheckCeiling = 3000.0
     var minimumRPM: Int { Int(minimum.rounded(.up)) }
-    var startingRPM: Int { Int(max(actual, target, minimum).rounded(.up)) }
+    var startingRPM: Int {
+        // A fan coasting down from Boost can still be far above the new system target.
+        // Always respect that target, without locking Curve to the previous high speed.
+        let measured = actual <= Self.speedCheckCeiling ? actual : 0
+        return Int(max(measured, target, minimum).rounded(.up))
+    }
+
+    func isSlow(for requested: Double) -> Bool {
+        actual <= Self.speedCheckCeiling && requested - actual > 100
+    }
 
     var valid: Bool {
         (500...3000).contains(minimum) && (3000...15000).contains(maximum)
@@ -115,7 +125,7 @@ struct FanSnapshot: Sendable {
     }
 
     var fansResponding: Bool {
-        fans.count == 2 && fans.allSatisfy { $0.valid && abs($0.actual - $0.target) <= 250 }
+        fans.count == 2 && fans.allSatisfy { $0.valid && !$0.isSlow(for: $0.target) }
     }
 
     var hottestProcessor: Double {
@@ -132,7 +142,7 @@ struct FanSnapshot: Sendable {
 }
 
 enum FanStop: String, Error, Sendable, Codable {
-    case finished, stopped, switching, unsupported, missing, busy, higher, refused, changed, stalled, restoreFailed
+    case finished, stopped, switching, unsupported, missing, busy, higher, settling, refused, changed, stalled, restoreFailed
     case heartbeatTimeout, linkClosed, invalidHeartbeat, loopDelayed, watchdogLost, helperUnavailable, linkFailed, sleep
 
     var message: String {
@@ -143,10 +153,11 @@ enum FanStop: String, Error, Sendable, Codable {
         case .unsupported: "This Mac does not expose the required fan controls."
         case .missing: "A required sensor is unavailable."
         case .busy: "Another controller or the firmware has control."
-        case .higher: "The fans already need more cooling than this setting allows."
+        case .higher: "macOS is requesting a higher fan speed than this setting."
+        case .settling: "A fan is still spinning above the requested starting speed."
         case .refused: "The controller rejected the request. SenseArc won’t force it."
         case .changed: "Fan control changed outside SenseArc."
-        case .stalled: "The fans did not reach the requested speeds."
+        case .stalled: "A fan is running more than 100 RPM below its target."
         case .restoreFailed: "Couldn’t verify automatic control. Check both fans and restart your Mac if needed."
         case .heartbeatTimeout: "The helper waited 1.5 seconds for an app heartbeat."
         case .linkClosed: "The fan control connection closed."
@@ -177,7 +188,8 @@ struct FanSession {
     private var changedAt = 0.0
     private var awaitingMode = false
     private var awaitingTarget = false
-    private var offSpeedSince: Double?
+    private var slowSince: [Double?] = [nil, nil]
+    private var lowerRequestSince: Double?
 
     init(plan: FanPlan) { self.plan = plan }
 
@@ -187,9 +199,9 @@ struct FanSession {
         guard snapshot.fans.allSatisfy({ $0.mode == 0 }) else { throw FanStop.busy }
         let requested = plan.targets(at: snapshot.hottestProcessor, minimumFirstRPM: snapshot.minimumFirstRPM)
         for (fan, rpm) in zip(snapshot.fans, requested) where fan.startingRPM > rpm {
-            // Allow small tachometer overshoot at the hardware minimum only.
-            guard rpm == fan.minimumRPM, fan.target <= Double(rpm),
-                  fan.startingRPM - rpm <= FanPlan.rpmStep else { throw FanStop.higher }
+            guard fan.target <= Double(rpm) else { throw FanStop.higher }
+            // Retain small positive deviations in the starting floor, not as cooling faults.
+            guard fan.startingRPM - rpm <= 250 else { throw FanStop.settling }
         }
         return try checkedTargets(snapshot, floor: snapshot.startingFirstRPM)
     }
@@ -208,6 +220,7 @@ struct FanSession {
         if let duration = plan.duration, elapsed >= Double(duration) { throw FanStop.finished }
         try snapshot.validate()
         let switching = livePlan.map { $0.mode != plan.mode } ?? false
+        let editedCurve = livePlan.map { $0.curve != plan.curve } ?? false
         if let livePlan, livePlan != plan {
             guard FanPlan(arguments: livePlan.arguments) != nil else { throw FanStop.refused }
             if !switching { plan = livePlan }
@@ -235,9 +248,6 @@ struct FanSession {
             return
         }
         awaitingMode = false
-        for (i, fan) in snapshot.fans.enumerated() {
-            if fan.actual > Double(plan.allowedRPM(for: i).upperBound) + 100 { throw FanStop.higher }
-        }
         if !applied.isEmpty {
             let confirmed = zip(snapshot.fans, applied).allSatisfy { abs($0.target - Double($1)) <= 1 }
             if !confirmed {
@@ -246,16 +256,29 @@ struct FanSession {
                 return
             }
             awaitingTarget = false
-            if !snapshot.fansResponding {
-                if elapsed - (offSpeedSince ?? elapsed) >= 6 { throw FanStop.stalled }
-                if offSpeedSince == nil { offSpeedSince = elapsed }
-            } else {
-                offSpeedSince = nil
+            // Track each motor separately. A fast fan cannot mask a slow one or
+            // contribute time to the other fan's six-second shortfall.
+            for (i, fan) in snapshot.fans.enumerated() {
+                if fan.isSlow(for: Double(applied[i])) {
+                    let since = slowSince[i] ?? elapsed
+                    if elapsed - since >= 6 { throw FanStop.stalled }
+                    slowSince[i] = since
+                } else {
+                    slowSince[i] = nil
+                }
             }
         }
         // An explicit switch cannot override a simultaneous safety failure.
         if switching { throw FanStop.switching }
         let next = try checkedTargets(snapshot, floor: baseline)
+        // React immediately to heat and user edits. Require a continuous lower
+        // request before slowing down so a brief temperature dip cannot cause hunting.
+        if plan.mode == .curve, !editedCurve, let previous = applied.first, next[0] < previous {
+            let since = lowerRequestSince ?? elapsed
+            lowerRequestSince = since
+            guard elapsed - since >= 2 else { return }
+        }
+        lowerRequestSince = nil
         guard next != applied else { return }
         for i in next.indices {
             if applied.isEmpty {
@@ -264,7 +287,9 @@ struct FanSession {
             guard writer.mode(i) == 1,
                   writer.setTarget(next[i], fan: i) else { throw FanStop.refused }
         }
-        if applied.isEmpty { offSpeedSince = elapsed }
+        for (i, fan) in snapshot.fans.enumerated() {
+            slowSince[i] = fan.isSlow(for: Double(next[i])) ? (slowSince[i] ?? elapsed) : nil
+        }
         applied = next
         awaitingTarget = true
         changedAt = elapsed
