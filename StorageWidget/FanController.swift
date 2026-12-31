@@ -58,7 +58,7 @@ final class FanController: ObservableObject {
     @Published var showingControls = false
     @Published var plan = FanPlan() {
         didSet {
-            if enabled && plan.mode != oldValue.mode { retry.begin(plan.mode) }
+            if enabled && plan.mode != oldValue.mode { retry.cancel() }
             if plan.curve != oldValue.curve {
                 defaults.set(plan.curve.arguments, forKey: Self.curveKey)
             }
@@ -175,7 +175,7 @@ final class FanController: ObservableObject {
 
     private func start(releaseOnly: Bool) {
         guard helperReady, !busy, !configuring, !sleeping else { return }
-        retry.begin(plan.mode)
+        retry.cancel()
         state = releaseOnly ? .recovering : .running
         launch(releaseOnly: releaseOnly, retrying: false)
     }
@@ -244,7 +244,7 @@ final class FanController: ObservableObject {
             let report = await run(releaseOnly: releaseOnly)
             let next = state.afterRelease(report.reason, automatic: automatic)
             guard next != .off else { return (report, activeMode) }
-            retry.begin(plan.mode)
+            retry.cancel()
             state = next
             switching = next == .running
         }
@@ -259,11 +259,6 @@ final class FanController: ObservableObject {
 
     @discardableResult
     private func scheduleRetry(after reason: FanStop) -> Date? {
-        guard retry.canSchedule() else {
-            state = .off
-            message = "Manual ends before the next retry."
-            return nil
-        }
         state = .waiting
         if sleeping {
             message = "Retry paused until wake."
@@ -304,14 +299,8 @@ final class FanController: ObservableObject {
     }
 
     // The helper still receives every heartbeat. Only publish visible changes to the panel.
-    func updateRunningMessage(for request: FanPlan, elapsed: Int) {
-        let text: String
-        if let duration = request.duration {
-            let remaining = max(0, duration - elapsed)
-            text = "\(request.mode.title) · \(remaining / 60)m \(remaining % 60)s remaining"
-        } else {
-            text = "\(request.mode.title) active"
-        }
+    func updateRunningMessage(for request: FanPlan) {
+        let text = "\(request.mode.title) active"
         if message != text { message = text }
     }
 
@@ -320,9 +309,7 @@ final class FanController: ObservableObject {
         link = channel
         defer { channel.disconnect(); link = nil }
         let request = plan
-        let offset = retry.elapsed()
-        if !releaseOnly, let duration = request.duration, offset >= duration { return FanReport(.finished) }
-        let command: FanCommand = releaseOnly ? .restore(channel.id) : .start(channel.id, request.arguments, elapsed: offset)
+        let command: FanCommand = releaseOnly ? .restore(channel.id) : .start(channel.id, request.arguments)
         guard let call = try? FanRequest(command) else {
             helperReady = false
             return FanReport(.helperUnavailable)
@@ -352,7 +339,7 @@ final class FanController: ObservableObject {
             } else if channel.connected && !releaseOnly,
                       let smc = SMCReader(), smc.mode(0) == 1, smc.mode(1) == 1 {
                 started = true
-                updateRunningMessage(for: request, elapsed: retry.elapsed(at: now))
+                updateRunningMessage(for: request)
             } else if channel.connected || started {
                 let verifying = "Verifying fan modes…"
                 if message != verifying { message = verifying }

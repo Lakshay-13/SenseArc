@@ -47,13 +47,6 @@ struct FanPlan: Equatable, Sendable {
         }
     }
 
-    var duration: Int? {
-        switch mode {
-        case .boost, .curve: nil
-        case .manual: 900
-        }
-    }
-
     var arguments: [Int] {
         switch mode {
         case .boost: [mode.rawValue]
@@ -229,7 +222,6 @@ struct FanSession {
 
     mutating func update(_ snapshot: FanSnapshot, elapsed: Double, writer: FanWriter,
                          livePlan: FanPlan? = nil) throws {
-        if let duration = plan.duration, elapsed >= Double(duration) { throw FanStop.finished }
         try snapshot.validate()
         let switching = livePlan.map { $0.mode != plan.mode } ?? false
         let editedCurve = livePlan.map { $0.curve != plan.curve } ?? false

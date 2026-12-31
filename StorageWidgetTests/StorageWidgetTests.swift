@@ -615,12 +615,11 @@ final class FanControlTests: XCTestCase {
         defer { observation.cancel() }
         for mode in [FanPlan.Mode.curve, .boost, .manual] {
             let plan = FanPlan(mode: mode)
-            for elapsed in [0, 0, 0, 1, 1] {
-                controller.updateRunningMessage(for: plan, elapsed: elapsed)
+            for _ in 0..<5 {
+                controller.updateRunningMessage(for: plan)
             }
         }
-        XCTAssertEqual(messages, ["Curve active", "Boost active",
-                                  "Manual · 15m 0s remaining", "Manual · 14m 59s remaining"])
+        XCTAssertEqual(messages, ["Curve active", "Boost active", "Manual active"])
         XCTAssertFalse(controller.enabled)
     }
 
@@ -713,7 +712,6 @@ final class FanControlTests: XCTestCase {
         try session.update(writer.snapshot(actual: 4050), elapsed: 2, writer: writer)
         try session.update(writer.snapshot(actual: 5290), elapsed: 5, writer: writer)
         try session.update(writer.snapshot(), elapsed: 299, writer: writer)
-        XCTAssertNil(session.plan.duration)
         for elapsed in [300, 901, 3600, 86_400] {
             try session.update(writer.snapshot(), elapsed: Double(elapsed), writer: writer)
             XCTAssertEqual(writer.modes, [1, 1])
@@ -742,8 +740,6 @@ final class FanControlTests: XCTestCase {
                      [1, 1350, 5001], [1, 999, 4000], [2, 63, 2250, 80, 1800], [2, 63, 1500, 80, 5050]] {
             XCTAssertNil(FanCommand.decode(try encoder.encode(FanCommand.start(id, args))))
         }
-        XCTAssertEqual(FanPlan(mode: .manual).duration, 900)
-        XCTAssertNil(FanPlan(mode: .curve).duration)
     }
 
     func testHelperRegistrationPinsApprovedBuildAndAccount() throws {
@@ -1005,15 +1001,16 @@ final class FanControlTests: XCTestCase {
         XCTAssertTrue(session.restore(writer, pause: {}))
     }
 
-    func testManualEndsAfterFifteenMinutesAndHandsBothFansBack() throws {
+    func testManualKeepsRunningPastFifteenMinutesUntilReleased() throws {
         let writer = TestFanWriter()
         var session = FanSession(plan: try XCTUnwrap(FanPlan(arguments: [1, 2500])))
         try session.update(writer.snapshot(), elapsed: 0, writer: writer)
         XCTAssertEqual(writer.modes, [1, 1])
         XCTAssertEqual(writer.writes, [2500, 2700])
-        try session.update(writer.snapshot(), elapsed: 899, writer: writer)
-        XCTAssertThrowsError(try session.update(writer.snapshot(), elapsed: 900, writer: writer)) {
-            XCTAssertEqual($0 as? FanStop, .finished)
+        for elapsed in [899, 900, 901, 3600, 86_400] {
+            try session.update(writer.snapshot(), elapsed: Double(elapsed), writer: writer)
+            XCTAssertEqual(writer.modes, [1, 1])
+            XCTAssertEqual(writer.targets, [2500, 2700])
         }
         XCTAssertTrue(session.restore(writer, pause: {}))
         XCTAssertEqual(writer.modes, [0, 0])
@@ -1424,19 +1421,15 @@ final class FanControlTests: XCTestCase {
     }
 
     @MainActor
-    func testRetryUsesFiveMinutesAndDoesNotResetManualDeadline() {
-        let retry = FanRetry()
-        let start = ContinuousClock.now
+    func testRetriesContinueAtFiveMinuteIntervalsPastFifteenMinutes() async throws {
+        let retry = FanRetry { delay in XCTAssertEqual(delay, .seconds(300)) }
         XCTAssertEqual(FanRetry.interval, .seconds(300))
-        retry.begin(.manual, now: start)
-        XCTAssertTrue(retry.canSchedule(at: start + .seconds(599)))
-        XCTAssertFalse(retry.canSchedule(at: start + .seconds(600)))
-        XCTAssertEqual(retry.elapsed(at: start + .seconds(740)), 740)
-        retry.begin(.curve, now: start)
-        XCTAssertEqual(retry.elapsed(at: start + .seconds(900)), 0)
-        XCTAssertTrue(retry.canSchedule(at: start + .seconds(86_400)))
-        retry.begin(.boost, now: start)
-        XCTAssertTrue(retry.canSchedule(at: start + .seconds(86_400)))
+        var attempts = 0
+        for expected in 1...4 {
+            retry.schedule { attempts += 1 }
+            for _ in 0..<100 where attempts < expected { try await Task.sleep(for: .milliseconds(5)) }
+            XCTAssertEqual(attempts, expected)
+        }
     }
 
     @MainActor
@@ -1473,19 +1466,17 @@ final class FanControlTests: XCTestCase {
         XCTAssertTrue(writer.writes.isEmpty)
     }
 
-    func testManualRetryCarriesAValidatedTimeBudget() throws {
+    func testStartCommandsRequireZeroElapsedTimeForAllModes() throws {
         let id = UUID()
         let encoder = JSONEncoder()
-        let manual = FanPlan(mode: .manual)
-        for elapsed in [-1, 900, Int.max] {
-            let payload = try encoder.encode(FanCommand.start(id, manual.arguments, elapsed: elapsed))
-            XCTAssertNil(FanCommand.decode(payload))
-        }
-        let valid = FanCommand.start(id, manual.arguments, elapsed: 899)
-        XCTAssertEqual(FanCommand.decode(try encoder.encode(valid)), valid)
-        for mode in [FanPlan.Mode.boost, .curve] {
-            let payload = try encoder.encode(FanCommand.start(id, FanPlan(mode: mode).arguments, elapsed: 1))
-            XCTAssertNil(FanCommand.decode(payload))
+        for mode in FanPlan.Mode.allCases {
+            let arguments = FanPlan(mode: mode).arguments
+            let valid = FanCommand.start(id, arguments)
+            XCTAssertEqual(FanCommand.decode(try encoder.encode(valid)), valid)
+            for elapsed in [-1, 1, 899, 900, Int.max] {
+                let payload = try encoder.encode(FanCommand.start(id, arguments, elapsed: elapsed))
+                XCTAssertNil(FanCommand.decode(payload))
+            }
         }
     }
 
@@ -1545,7 +1536,7 @@ final class FanControlTests: XCTestCase {
         }
     }
 
-    func testLiveManualEditsPreserveFloorAndOriginalDeadline() throws {
+    func testLiveManualEditsPreserveFloorAndRespectSystemTakeoverAfterFifteenMinutes() throws {
         let writer = TestFanWriter()
         var manual = try XCTUnwrap(FanPlan(arguments: [1, 2500]))
         var session = FanSession(plan: manual)
@@ -1554,11 +1545,19 @@ final class FanControlTests: XCTestCase {
         try session.update(writer.snapshot(), elapsed: 899, writer: writer, livePlan: manual)
         XCTAssertEqual(writer.targets, [1700, 1836])
         manual.manualRPM = 2800
-        XCTAssertThrowsError(try session.update(writer.snapshot(), elapsed: 900, writer: writer, livePlan: manual)) {
-            XCTAssertEqual($0 as? FanStop, .finished)
-        }
+        try session.update(writer.snapshot(), elapsed: 900, writer: writer, livePlan: manual)
+        XCTAssertEqual(writer.targets, [2800, 3024])
+        manual.manualRPM = 1350
+        try session.update(writer.snapshot(), elapsed: 3600, writer: writer, livePlan: manual)
         XCTAssertEqual(writer.targets, [1700, 1836])
+        writer.modes = [3, 3]
+        writer.targets = [0, 0]
+        XCTAssertThrowsError(try session.update(writer.snapshot(actual: 1700), elapsed: 3601, writer: writer)) {
+            XCTAssertEqual($0 as? FanStop, .changed)
+        }
         XCTAssertTrue(session.restore(writer, pause: {}))
+        XCTAssertEqual(writer.modes, [3, 3])
+        XCTAssertEqual(writer.targets, [0, 0])
     }
 
     func testLiveCurveEditsAndModeChangesAcrossAuthenticatedLink() throws {

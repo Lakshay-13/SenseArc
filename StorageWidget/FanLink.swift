@@ -20,6 +20,7 @@ enum FanService {
 
 enum FanCommand: Codable, Equatable {
     case ping
+    // Keep the existing wire format. No mode accepts a nonzero session offset.
     case start(UUID, [Int], elapsed: Int = 0)
     case restore(UUID)
 
@@ -27,8 +28,7 @@ enum FanCommand: Codable, Equatable {
         guard data.count <= 512,
               let command = try? JSONDecoder().decode(Self.self, from: data) else { return nil }
         if case let .start(_, arguments, elapsed) = command {
-            guard let plan = FanPlan(arguments: arguments), elapsed >= 0,
-                  elapsed < (plan.duration ?? 1) else { return nil }
+            guard elapsed == 0, FanPlan(arguments: arguments) != nil else { return nil }
         }
         return command
     }

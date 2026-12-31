@@ -110,7 +110,6 @@ final class FanHelper: NSObject, NSXPCListenerDelegate, FanServiceProtocol {
         }
         let id: UUID
         let plan: FanPlan?
-        let elapsed: Int
         switch command {
         case .ping:
             reply(FanService.ready)
@@ -118,16 +117,14 @@ final class FanHelper: NSObject, NSXPCListenerDelegate, FanServiceProtocol {
         case .restore(let token):
             id = token
             plan = nil
-            elapsed = 0
-        case .start(let token, let arguments, let offset):
-            elapsed = offset
+        case .start(let token, let arguments, _):
             guard let validated = FanPlan(arguments: arguments) else { reply(FanStop.refused.rawValue); return }
             id = token
             plan = validated
         }
         let pid = peer.processIdentifier, uid = owner
         Task {
-            let result = await Self.execute(id: id, pid: pid, uid: uid, plan: plan, elapsed: elapsed)
+            let result = await Self.execute(id: id, pid: pid, uid: uid, plan: plan)
             // A normal user stop also closes the link. Only the app knows who requested it.
             if result.reason.isFault && result.reason != .linkClosed {
                 let mode = plan?.mode.title ?? "Restore"
@@ -137,7 +134,7 @@ final class FanHelper: NSObject, NSXPCListenerDelegate, FanServiceProtocol {
         }
     }
 
-    private static func execute(id: UUID, pid: pid_t, uid: uid_t, plan: FanPlan?, elapsed: Int) async -> FanReport {
+    private static func execute(id: UUID, pid: pid_t, uid: uid_t, plan: FanPlan?) async -> FanReport {
         guard let link = FanLink(id: id, appPID: pid, appUID: uid) else { return FanReport(.linkFailed) }
         // Keep the original lock name so SenseArc and an older DiskArc copy
         // cannot claim the same fans, even across fast user switching.
@@ -153,10 +150,10 @@ final class FanHelper: NSObject, NSXPCListenerDelegate, FanServiceProtocol {
             return FanReport(restored ? .finished : .restoreFailed)
         }
         guard let plan else { return FanReport(.refused) }
-        return await run(plan: plan, link: link, offset: elapsed)
+        return await run(plan: plan, link: link)
     }
 
-    private static func run(plan: FanPlan, link: FanLink, offset: Int) async -> FanReport {
+    private static func run(plan: FanPlan, link: FanLink) async -> FanReport {
         guard let smc = SMCReader(), let writer = try? GuardedWriter(smc: smc) else { return FanReport(.unsupported) }
         let reader = SensorReader()
         var session = FanSession(plan: plan)
@@ -183,7 +180,7 @@ final class FanHelper: NSObject, NSXPCListenerDelegate, FanServiceProtocol {
                 last = now
                 let duration = start.duration(to: now).components
                 let elapsed = Double(duration.seconds) + Double(duration.attoseconds) / 1e18
-                try session.update(snapshot, elapsed: elapsed + Double(offset), writer: writer, livePlan: current)
+                try session.update(snapshot, elapsed: elapsed, writer: writer, livePlan: current)
             }
         } catch let reason as FanStop {
             stop = reason

@@ -69,11 +69,6 @@ struct FanControlView: View {
                 .disabled(fans.configuring || !fans.state.canEdit)
                 .accessibilityIdentifier("fan-profile")
                 Spacer()
-                if let duration = fans.plan.duration {
-                    Text("\(duration / 60) min")
-                        .font(.callout).monospacedDigit().foregroundStyle(.secondary)
-                        .accessibilityIdentifier("fan-summary")
-                }
             }
 
             Group {

@@ -99,14 +99,14 @@ The app uses undocumented hardware interfaces. See the [SMC protocol notes](http
 | Mode | Fan 1 | Fan 2 | Duration |
 | --- | --- | --- | --- |
 | Boost | 5,300 RPM | 5,724 RPM | No timer |
-| Manual | One slider from 1,350 to 5,000 RPM | 1,458–5,400 RPM | Up to 15 minutes |
+| Manual | One slider from 1,350 to 5,000 RPM | 1,458–5,400 RPM | No timer |
 | Curve | 1,350–5,000 RPM from 63°C | 1,458–5,400 RPM | No timer |
 
 **Fan 2 follows Fan 1 at 1.08× whenever SenseArc sets the speeds.** For example, setting Fan 1 to 2,500 RPM gives Fan 2 a target of 2,700 RPM. SenseArc rounds down to whole RPM. This matches the automatic targets observed on a 16-inch M3 Max MacBook Pro. Other Macs may use different ratios under macOS control.
 
 Manual opens at 1,350 RPM for Fan 1 and 1,458 RPM for Fan 2. Both Manual and Curve adjust Fan 1 in 50 RPM steps. SenseArc raises the pair together to respect both hardware minimums and the system targets at startup. If either fan cannot reach its target within its reported limits, SenseArc declines the pair.
 
-The panel shows each fan’s measured speed above its target. With control off, the targets preview your settings. While control is on, changes to the Manual slider or curve points apply live. Editing Manual leaves its 15-minute deadline unchanged.
+The panel shows each fan’s measured speed above its target. With control off, the targets preview your settings. While control is on, changes to the Manual slider or curve points apply live.
 
 **SenseArc has no upper temperature or thermal pressure cutoff.** Manual and Boost keep their targets as temperatures rise. Above the last curve point, Curve holds that point’s speed. A low setting may provide too little cooling under load. Turn off **Fan control** to restore automatic cooling.
 
@@ -114,7 +114,7 @@ Closing settings or hiding the widget keeps a session running. After an unexpect
 
 **Speed checks are per fan.** A valid reading above target or above 3,000 RPM does not end control. At or below 3,000 RPM, a fan must stay more than 100 RPM below its target for six continuous seconds to trigger a handoff. Each fan’s timer resets when it recovers. Hardware limits, target confirmation, sensor validation and firmware takeover checks apply at every speed.
 
-Switch off **Fan control**, choose **Return Fans to macOS** or quit SenseArc to cancel retries. Sleep releases the fans and pauses retries until five minutes after wake. Manual keeps its original 15-minute deadline, including time spent waiting. SenseArc starts with control off at login.
+Switch off **Fan control**, choose **Return Fans to macOS** or quit SenseArc to cancel retries. Sleep releases the fans and pauses retries until five minutes after wake. SenseArc starts with control off at login.
 
 ### Fan fault log
 
