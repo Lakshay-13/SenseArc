@@ -48,7 +48,7 @@ struct FanControlView: View {
                             Text("RPM").font(.caption).foregroundStyle(.secondary)
                         }
                         HStack {
-                            Text(index == 0 ? "Target" : "Target · 1.08×")
+                            Text(fans.state == .idle ? "macOS target" : (index == 0 ? "Target" : "Target · 1.08×"))
                             Spacer()
                             Text(targets.map { "\($0[index]) RPM" } ?? "—")
                                 .monospacedDigit()
@@ -133,6 +133,7 @@ struct FanControlView: View {
     }
 
     private var status: String {
+        if fans.state == .idle { return "Curve idle · macOS" }
         if fans.state == .waiting { return fans.automatic ? "macOS · Retry pending" : "Retry pending" }
         if fans.state == .switching { return "Switching…" }
         if fans.state == .stopping || fans.state == .recovering || fans.state == .pausing { return "Releasing…" }
@@ -149,7 +150,8 @@ struct FanControlView: View {
 
     private var displayedTargets: [Int]? {
         // While running, show the controller's targets, including the session's starting floor.
-        if fans.state == .running, let snapshot = fans.snapshot, snapshot.fans.allSatisfy({ $0.mode == 1 }) {
+        if let snapshot = fans.snapshot,
+           fans.state == .idle || (fans.state == .running && snapshot.fans.allSatisfy({ $0.mode == 1 })) {
             return snapshot.fans.map { Int($0.target.rounded()) }
         }
         if fans.plan.mode == .curve && processorTemperature == nil { return nil }
@@ -157,6 +159,7 @@ struct FanControlView: View {
     }
 
     private var minimumHint: String? {
+        if fans.plan.mode == .curve { return "0 RPM lets macOS decide when to stop the fans." }
         guard let snapshot = fans.snapshot, fans.plan.mode != .boost else { return nil }
         let first = snapshot.minimumFirstRPM
         guard fans.plan.targets(at: Double(FanCurve.temperatures.lowerBound))[0] < first else { return nil }

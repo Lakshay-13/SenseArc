@@ -33,21 +33,23 @@ private final class FanRequest {
     func close() { connection.invalidate() }
 }
 
-// Only a verified mode switch can continue immediately. A pending retry keeps
-// the switch on so the user can cancel it while macOS controls the fans.
+// Idle keeps Curve armed while macOS owns both fans. Faults use a separate retry timer.
 enum FanControlState {
-    case off, running, switching, stopping, recovering, pausing, waiting
+    case off, running, idle, switching, stopping, recovering, pausing, waiting
 
-    var enabled: Bool { self == .running || self == .switching || self == .waiting || self == .pausing }
+    var enabled: Bool { self == .running || self == .idle || self == .switching || self == .waiting || self == .pausing }
 
-    var canEdit: Bool { self == .off || self == .running || self == .switching }
+    var canEdit: Bool { self == .off || self == .running || self == .idle || self == .switching }
 
     func shouldRetry(_ reason: FanStop) -> Bool {
-        enabled && reason != .finished && reason != .switching
+        enabled && reason != .finished && reason != .switching && reason != .idle
     }
 
     func afterRelease(_ reason: FanStop?, automatic: Bool) -> Self {
-        self == .switching && reason == .switching && automatic ? .running : .off
+        guard automatic else { return .off }
+        if self == .running && reason == .idle { return .idle }
+        if self == .switching && (reason == .switching || reason == .idle) { return .running }
+        return .off
     }
 }
 
@@ -81,8 +83,9 @@ final class FanController: ObservableObject {
     init(defaults: UserDefaults = .standard) {
         self.defaults = defaults
         if let stored = defaults.array(forKey: Self.curveKey) as? [Int],
-           let curve = FanCurve(arguments: stored) {
+           let curve = FanCurve(arguments: stored, migratingSavedCurve: true) {
             plan.curve = curve
+            if curve.arguments != stored { defaults.set(curve.arguments, forKey: Self.curveKey) }
         }
     }
 
@@ -91,9 +94,14 @@ final class FanController: ObservableObject {
     }
 
     var blocked: FanStop? {
+        let reason = preflightIssue
+        return reason == .idle ? nil : reason
+    }
+
+    private var preflightIssue: FanStop? {
         guard let snapshot else { return unavailable ?? .missing }
         do {
-            _ = try FanSession(plan: plan).preflight(snapshot)
+            _ = try FanSession(plan: plan).preflight(snapshot, resuming: state == .idle)
             return nil
         } catch let error as FanStop { return error }
         catch { return .unsupported }
@@ -199,12 +207,26 @@ final class FanController: ObservableObject {
         }
         var switching = false
         while true {
-            let deadline = ContinuousClock.now + .seconds(6)
+            var deadline = ContinuousClock.now + .seconds(6)
             while true {
                 await refresh()
-                guard state == .running || state == .recovering else { return (FanReport(.stopped), plan.mode) }
-                guard !releaseOnly, let reason = blocked else { break }
-                guard switching, reason == .higher || reason == .settling, ContinuousClock.now < deadline else {
+                guard state == .running || state == .recovering || state == .idle else {
+                    return (FanReport(.stopped), plan.mode)
+                }
+                guard !releaseOnly, let reason = preflightIssue else { break }
+                let settling = reason == .higher || reason == .settling
+                if reason == .idle || (state == .idle && plan.mode == .curve && settling) {
+                    // No XPC session or fan writes while macOS is managing the pair.
+                    if state != .idle { state = .idle }
+                    let text = reason == .idle ? idleMessage : reason.message
+                    if message != text { message = text }
+                    try? await Task.sleep(for: .seconds(2))
+                    deadline = ContinuousClock.now + .seconds(6)
+                    continue
+                }
+                // The system target can rise before the motors have spun up from zero.
+                let spinningUp = state == .idle && reason == .stalled
+                guard (switching && settling) || spinningUp, ContinuousClock.now < deadline else {
                     return (FanReport(reason, details: "preflight={\(snapshot?.diagnostics ?? "no sample")}"), plan.mode)
                 }
                 message = "Waiting for fan speeds to settle…"
@@ -213,14 +235,29 @@ final class FanController: ObservableObject {
             if retrying, let snapshot, !snapshot.fansResponding {
                 return (FanReport(.stalled, details: "preflight={\(snapshot.diagnostics)}"), plan.mode)
             }
+            if state == .idle {
+                state = .running
+                message = "Checking both fans…"
+            }
             // A mode switch can change the selection before the old helper session replies.
             let activeMode = plan.mode
             let report = await run(releaseOnly: releaseOnly)
-            guard state.afterRelease(report.reason, automatic: automatic) == .running else { return (report, activeMode) }
+            let next = state.afterRelease(report.reason, automatic: automatic)
+            guard next != .off else { return (report, activeMode) }
             retry.begin(plan.mode)
-            state = .running
-            switching = true
+            state = next
+            switching = next == .running
         }
+    }
+
+    private var idleMessage: String {
+        let curve = plan.curve
+        if curve.points.last?.rpm == 0 { return "All points are at 0 RPM. macOS controls both fans." }
+        if let limit = curve.idleThrough, let snapshot,
+           curve.shouldIdle(at: snapshot.hottestProcessor, resuming: true) {
+            return "Curve can resume at \(limit + FanCurve.resumeMargin)°C when macOS allows."
+        }
+        return FanStop.idle.message
     }
 
     @discardableResult
@@ -331,7 +368,7 @@ final class FanController: ObservableObject {
         if report == nil { helperReady = false }
         await refresh()
         let details = (linkError.map { "link=\($0) " } ?? "") + (report?.details ?? "no helper reply")
-        if !automatic && (started || releaseOnly || report == nil || reason == .switching) {
+        if !automatic && (started || releaseOnly || report == nil || reason == .switching || reason == .idle) {
             return FanReport(.restoreFailed, details: "reasonBeforeRelease=\(reason.rawValue) \(details)")
         }
         if state == .stopping && reason != .restoreFailed { return FanReport(.stopped) }

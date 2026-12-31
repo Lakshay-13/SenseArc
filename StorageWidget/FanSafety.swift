@@ -14,7 +14,7 @@ struct FanPlan: Equatable, Sendable {
         }
     }
 
-    static let adjustableRPM = 1000...5000
+    static let adjustableRPM = 1350...5000
     static let rpmStep = 50
     static let boostRPM = 5300
     static let boostTargets = [boostRPM, secondRPM(for: boostRPM)]
@@ -81,7 +81,10 @@ struct FanPlan: Equatable, Sendable {
 
     func targets(at temperature: Double, minimumFirstRPM: Int = 0) -> [Int] {
         if mode == .boost { return Self.boostTargets }
-        let first = max(minimumFirstRPM, mode == .manual ? manualRPM : curve.rpm(at: temperature))
+        let requested = mode == .manual ? manualRPM : curve.rpm(at: temperature)
+        // Zero is a preview of an automatic interval, never a manual motor target.
+        if mode == .curve && requested == 0 { return [0, 0] }
+        let first = max(minimumFirstRPM, requested)
         return [first, Self.secondRPM(for: first)]
     }
 }
@@ -95,6 +98,7 @@ struct FanSample: Sendable {
 
     private static let speedCheckCeiling = 3000.0
     var minimumRPM: Int { Int(minimum.rounded(.up)) }
+    var parked: Bool { mode == 3 && target == 0 }
     var startingRPM: Int {
         // A fan coasting down from Boost can still be far above the new system target.
         // Always respect that target, without locking Curve to the previous high speed.
@@ -142,12 +146,14 @@ struct FanSnapshot: Sendable {
 }
 
 enum FanStop: String, Error, Sendable, Codable {
+    case idle
     case finished, stopped, switching, unsupported, missing, busy, higher, settling, refused, changed, stalled, restoreFailed
     case heartbeatTimeout, linkClosed, invalidHeartbeat, loopDelayed, watchdogLost, helperUnavailable, linkFailed, sleep
 
     var message: String {
         switch self {
         case .finished: "Session finished."
+        case .idle: "Curve is waiting for macOS to start the fans."
         case .stopped: "Session stopped."
         case .switching: "Switching modes…"
         case .unsupported: "This Mac does not expose the required fan controls."
@@ -193,9 +199,13 @@ struct FanSession {
 
     init(plan: FanPlan) { self.plan = plan }
 
-    func preflight(_ snapshot: FanSnapshot) throws -> [Int] {
+    func preflight(_ snapshot: FanSnapshot, resuming: Bool = false) throws -> [Int] {
         guard FanPlan(arguments: plan.arguments) != nil else { throw FanStop.unsupported }
         try snapshot.validate()
+        if plan.mode == .curve, snapshot.fans.allSatisfy({ $0.mode == 0 || $0.parked }),
+           snapshot.fans.contains(where: \.parked) || plan.curve.shouldIdle(at: snapshot.hottestProcessor, resuming: resuming) {
+            throw FanStop.idle
+        }
         guard snapshot.fans.allSatisfy({ $0.mode == 0 }) else { throw FanStop.busy }
         let requested = plan.targets(at: snapshot.hottestProcessor, minimumFirstRPM: snapshot.minimumFirstRPM)
         for (fan, rpm) in zip(snapshot.fans, requested) where fan.startingRPM > rpm {
@@ -203,7 +213,9 @@ struct FanSession {
             // Retain small positive deviations in the starting floor, not as cooling faults.
             guard fan.startingRPM - rpm <= 250 else { throw FanStop.settling }
         }
-        return try checkedTargets(snapshot, floor: snapshot.startingFirstRPM)
+        let targets = try checkedTargets(snapshot, floor: snapshot.startingFirstRPM)
+        if resuming && !snapshot.fansResponding { throw FanStop.stalled }
+        return targets
     }
 
     private func checkedTargets(_ snapshot: FanSnapshot, floor: Int) throws -> [Int] {
@@ -242,6 +254,9 @@ struct FanSession {
         // checking the heartbeat and temperatures while awaiting confirmation.
         let modes = snapshot.fans.indices.map(writer.mode)
         if !modes.allSatisfy({ $0 == 1 }) {
+            if plan.mode == .curve, !switching, snapshot.fans.contains(where: \.parked),
+               snapshot.fans.allSatisfy({ $0.mode == 0 || $0.mode == 1 || $0.parked }),
+               modes == snapshot.fans.map(\.mode) { throw FanStop.idle }
             guard awaitingMode, elapsed - changedAt < 2,
                   modes.allSatisfy({ $0 == 0 || $0 == 1 }) else { throw FanStop.changed }
             if switching { throw FanStop.switching }
@@ -270,6 +285,9 @@ struct FanSession {
         }
         // An explicit switch cannot override a simultaneous safety failure.
         if switching { throw FanStop.switching }
+        if plan.mode == .curve, plan.curve.shouldIdle(at: snapshot.hottestProcessor, resuming: false) {
+            throw FanStop.idle
+        }
         let next = try checkedTargets(snapshot, floor: baseline)
         // React immediately to heat and user edits. Require a continuous lower
         // request before slowing down so a brief temperature dip cannot cause hunting.

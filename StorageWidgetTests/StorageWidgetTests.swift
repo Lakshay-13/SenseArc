@@ -596,12 +596,12 @@ private final class TestFanWriter: FanWriter {
         return true
     }
 
-    func snapshot(cpu: Double = 75, actual: Int? = nil, speeds: [Double]? = nil) -> FanSnapshot {
+    func snapshot(cpu: Double = 75, gpu: Double = 55, actual: Int? = nil, speeds: [Double]? = nil) -> FanSnapshot {
         let fans = (0...1).map {
             FanSample(mode: modes[$0], minimum: minimums[$0], maximum: maximums[$0],
                       actual: speeds?[$0] ?? Double(actual ?? targets[$0]), target: Double(targets[$0]))
         }
-        let reading = SensorReading(temperatures: [.cpu: cpu, .gpu: 55, .pmic: 58, .battery: 32, .ssd: 33])
+        let reading = SensorReading(temperatures: [.cpu: cpu, .gpu: gpu, .pmic: 58, .battery: 32, .ssd: 33])
         return FanSnapshot(fans: fans, reading: reading)
     }
 }
@@ -649,8 +649,8 @@ final class FanControlTests: XCTestCase {
                 switch mode {
                 case .boost: XCTAssertEqual(targets, [5300, 5724])
                 case .manual, .curve:
-                    XCTAssertTrue((1000...5000).contains(targets[0]))
-                    XCTAssertTrue((1080...5400).contains(targets[1]))
+                    XCTAssertTrue((1350...5000).contains(targets[0]))
+                    XCTAssertTrue((1458...5400).contains(targets[1]))
                     XCTAssertEqual(targets[1], targets[0] * 108 / 100)
                 }
             }
@@ -667,7 +667,7 @@ final class FanControlTests: XCTestCase {
     }
 
     func testManualUsesOneSettingAcrossTheEntireRangeAndRoundsDown() throws {
-        for rpm in stride(from: 1000, through: 5000, by: 50) {
+        for rpm in stride(from: 1350, through: 5000, by: 50) {
             let plan = try XCTUnwrap(FanPlan(arguments: [1, rpm]))
             XCTAssertEqual(plan.arguments, [1, rpm])
             XCTAssertEqual(plan.targets(at: 75), [rpm, rpm + rpm * 8 / 100])
@@ -693,9 +693,9 @@ final class FanControlTests: XCTestCase {
     }
 
     func testHelperChecksEachFanAtTheWriteBoundary() {
-        for (fan, low, high, boost) in [(0, 1000, 5000, 5300), (1, 1080, 5400, 5724)] {
+        for (fan, low, high, boost) in [(0, 1350, 5000, 5300), (1, 1458, 5400, 5724)] {
             for rpm in [low, high, boost] { XCTAssertTrue(FanPlan.permitsWrite(rpm, fan: fan)) }
-            for rpm in [low - 1, high + 1, boost - 1, boost + 1, Int.max] {
+            for rpm in [0, 1000, low - 1, high + 1, boost - 1, boost + 1, Int.max] {
                 XCTAssertFalse(FanPlan.permitsWrite(rpm, fan: fan))
             }
         }
@@ -730,14 +730,15 @@ final class FanControlTests: XCTestCase {
         let id = UUID()
         let encoder = JSONEncoder()
         for command in [FanCommand.ping, .start(id, FanPlan().arguments), .restore(id),
-                        .start(id, [1, 1000]), .start(id, [2, 40, 1000, 90, 4000]),
-                        .start(id, [1, 5000]), .start(id, [2, 40, 1000, 90, 5000])] {
+                        .start(id, [1, 1350]), .start(id, [2, 40, 0, 90, 4000]),
+                        .start(id, [1, 5000]), .start(id, [2, 40, 1350, 90, 5000])] {
             XCTAssertEqual(FanCommand.decode(try encoder.encode(command)), command)
         }
         XCTAssertNil(FanCommand.decode(Data(repeating: 0, count: 513)))
         XCTAssertNil(FanCommand.decode(Data("invalid".utf8)))
         for args in [[], [1, 5300], [1, 2500, 2500], [1, 2500, 2700], [6, 1500, 1500, 60, 85], [3, 2500, 2500, 60, 85],
-                     [1, 1000, 5001], [1, 999, 4000], [2, 50, 2250, 80, 1800], [2, 40, 1500, 80, 5050]] {
+                     [1, 0], [1, 1000], [1, 1349], [2, 40, 1000, 90, 4000], [2, 40, 1300, 90, 4000],
+                     [1, 1350, 5001], [1, 999, 4000], [2, 50, 2250, 80, 1800], [2, 40, 1500, 80, 5050]] {
             XCTAssertNil(FanCommand.decode(try encoder.encode(FanCommand.start(id, args))))
         }
         XCTAssertEqual(FanPlan(mode: .manual).duration, 900)
@@ -790,8 +791,8 @@ final class FanControlTests: XCTestCase {
             writer.minimums = [1000, 1457.5]
             writer.targets = [1000, 1458]
             var plan = FanPlan(mode: mode)
-            plan.manualRPM = 1000
-            plan.curve = try XCTUnwrap(FanCurve(arguments: [60, 1000, 85, 5000]))
+            plan.manualRPM = 1350
+            plan.curve = try XCTUnwrap(FanCurve(arguments: [60, 1350, 85, 5000]))
             let initialPlan = try XCTUnwrap(FanPlan(arguments: plan.arguments))
             var session = FanSession(plan: initialPlan)
             let low = writer.snapshot(cpu: 60)
@@ -817,7 +818,7 @@ final class FanControlTests: XCTestCase {
         let writer = TestFanWriter()
         writer.minimums = [1350, 1458]
         writer.targets = [1350, 1458]
-        let plan = try XCTUnwrap(FanPlan(arguments: [1, 1000]))
+        let plan = try XCTUnwrap(FanPlan(arguments: [1, 1350]))
         let session = FanSession(plan: plan)
         XCTAssertEqual(try session.preflight(writer.snapshot(actual: 1362)), [1362, 1470])
         XCTAssertThrowsError(try session.preflight(writer.snapshot(actual: 2100))) {
@@ -835,7 +836,7 @@ final class FanControlTests: XCTestCase {
         var plan = FanPlan(mode: .manual)
         var session = FanSession(plan: plan)
         try session.update(writer.snapshot(), elapsed: 0, writer: writer)
-        plan.manualRPM = 1000
+        plan.manualRPM = 1350
         try session.update(writer.snapshot(), elapsed: 1, writer: writer, livePlan: plan)
         XCTAssertEqual(writer.targets, [1852, 2000])
         XCTAssertTrue(session.restore(writer, pause: {}))
@@ -861,7 +862,7 @@ final class FanControlTests: XCTestCase {
     }
 
     func testExpandedRangeStillRejectsUnsupportedMaximumBeforeClaim() throws {
-        for args in [[1, 5000], [2, 40, 1000, 75, 5000]] {
+        for args in [[1, 5000], [2, 40, 1350, 75, 5000]] {
             let writer = TestFanWriter()
             writer.maximums[1] = 5399
             var session = FanSession(plan: try XCTUnwrap(FanPlan(arguments: args)))
@@ -908,7 +909,7 @@ final class FanControlTests: XCTestCase {
             let writer = TestFanWriter()
             var plan = FanPlan(mode: mode)
             plan.manualRPM = 5000
-            plan.curve = try XCTUnwrap(FanCurve(arguments: [40, 1000, 75, 5000]))
+            plan.curve = try XCTUnwrap(FanCurve(arguments: [40, 1350, 75, 5000]))
             var session = FanSession(plan: plan)
             try session.update(writer.snapshot(), elapsed: 0, writer: writer)
             try session.update(writer.snapshot(), elapsed: 1, writer: writer)
@@ -1198,10 +1199,117 @@ final class FanControlTests: XCTestCase {
         XCTAssertEqual(curve.points.count, 2)
         curve.move(0, temperature: -20, rpm: 900)
         curve.move(1, temperature: 110, rpm: 5300)
-        XCTAssertEqual(curve.arguments, [40, 1000, 90, 5000])
-        XCTAssertEqual(curve.rpm(at: 20), 1000)
-        XCTAssertEqual(curve.rpm(at: 65), 3000)
+        XCTAssertEqual(curve.arguments, [40, 1350, 90, 5000])
+        XCTAssertEqual(curve.rpm(at: 20), 1350)
+        XCTAssertEqual(curve.rpm(at: 65), 3200)
         XCTAssertEqual(curve.rpm(at: 100), 5000)
+    }
+
+    func testCurveSkipsGapWhenSteppingDraggingInsertingAndInterpolating() throws {
+        var curve = try XCTUnwrap(FanCurve(arguments: [40, 0, 50, 0, 60, 1800, 90, 5000]))
+        XCTAssertEqual(curve.speedSteps(at: 0), [0])
+        XCTAssertEqual(Array(curve.speedSteps(at: 1).prefix(3)), [0, 1350, 1400])
+        XCTAssertEqual(curve.speedSteps(at: 3).first, 1800)
+        curve.move(1, temperature: 50, rpm: 1000)
+        XCTAssertEqual(curve.points[1].rpm, 1350)
+        curve.move(1, temperature: 50, rpm: 500)
+        XCTAssertEqual(curve.points[1].rpm, 0)
+        XCTAssertEqual(curve.rpm(at: 50), 0)
+        XCTAssertEqual(curve.rpm(at: 50.01), 1350)
+        XCTAssertEqual(curve.insert(after: 1), 2)
+        XCTAssertEqual(curve.points[2], .init(temperature: 55, rpm: 1600))
+        for value in stride(from: 30.0, through: 100, by: 0.1) {
+            let rpm = curve.rpm(at: value)
+            XCTAssertTrue(value <= 50 ? rpm == 0 : (1350...5000).contains(rpm) && rpm.isMultiple(of: 50))
+        }
+        for rpm in 1..<1350 {
+            XCTAssertNil(FanPlan(arguments: [1, rpm]))
+            XCTAssertNil(FanPlan(arguments: [2, 40, rpm, 90, 4000]))
+        }
+    }
+
+    func testZeroCurveWaitsWithoutClaimingAndResumesAtLinkedMinimum() throws {
+        let plan = try XCTUnwrap(FanPlan(arguments: [2, 50, 0, 60, 1350, 90, 4000]))
+        let writer = TestFanWriter()
+        writer.minimums = [1350, 1458]
+        writer.targets = [1350, 1458]
+        var session = FanSession(plan: plan)
+        XCTAssertEqual(plan.targets(at: 50, minimumFirstRPM: 1700), [0, 0])
+        XCTAssertThrowsError(try session.update(writer.snapshot(cpu: 50, gpu: 49), elapsed: 0, writer: writer)) {
+            XCTAssertEqual($0 as? FanStop, .idle)
+        }
+        XCTAssertThrowsError(try session.preflight(writer.snapshot(cpu: 49, gpu: 52.9), resuming: true)) {
+            XCTAssertEqual($0 as? FanStop, .idle)
+        }
+        XCTAssertTrue(session.owned.isEmpty)
+        XCTAssertEqual(writer.modes, [0, 0])
+        XCTAssertTrue(writer.writes.isEmpty)
+        XCTAssertThrowsError(try session.preflight(writer.snapshot(cpu: 53, gpu: 48, actual: 400), resuming: true)) {
+            XCTAssertEqual($0 as? FanStop, .stalled)
+        }
+        let warm = writer.snapshot(cpu: 49, gpu: 53)
+        XCTAssertEqual(try session.preflight(warm, resuming: true), [1350, 1458])
+        try session.update(warm, elapsed: 0, writer: writer)
+        try session.update(writer.snapshot(cpu: 51, gpu: 48), elapsed: 1, writer: writer)
+        XCTAssertThrowsError(try session.update(writer.snapshot(cpu: 49, gpu: 50), elapsed: 2, writer: writer)) {
+            XCTAssertEqual($0 as? FanStop, .idle)
+        }
+        XCTAssertEqual(writer.writes, [1350, 1458])
+        XCTAssertTrue(session.restore(writer, pause: {}))
+        XCTAssertEqual(writer.modes, [0, 0])
+    }
+
+    func testEditingActiveCurveToAllZeroReleasesEvenAboveLastPoint() throws {
+        let writer = TestFanWriter()
+        var session = FanSession(plan: FanPlan(mode: .curve))
+        try session.update(writer.snapshot(), elapsed: 0, writer: writer)
+        let idle = try XCTUnwrap(FanPlan(arguments: [2, 40, 0, 50, 0]))
+        XCTAssertThrowsError(try session.update(writer.snapshot(cpu: 85), elapsed: 1, writer: writer, livePlan: idle)) {
+            XCTAssertEqual($0 as? FanStop, .idle)
+        }
+        XCTAssertEqual(writer.writes, [2500, 2700])
+        XCTAssertTrue(session.restore(writer, pause: {}))
+        XCTAssertThrowsError(try session.preflight(writer.snapshot(cpu: 85), resuming: true)) {
+            XCTAssertEqual($0 as? FanStop, .idle)
+        }
+    }
+
+    func testFirmwareParkIsIdleOnlyForCurveAndNeverMasksForeignControlOrMissingSensors() throws {
+        let writer = TestFanWriter()
+        var session = FanSession(plan: FanPlan(mode: .curve))
+        try session.update(writer.snapshot(), elapsed: 0, writer: writer)
+        writer.modes = [3, 3]
+        writer.targets = [0, 0]
+        XCTAssertThrowsError(try session.update(writer.snapshot(), elapsed: 1, writer: writer)) {
+            XCTAssertEqual($0 as? FanStop, .idle)
+        }
+        XCTAssertTrue(session.restore(writer, pause: {}))
+        XCTAssertTrue(writer.releases.isEmpty)
+        XCTAssertEqual(writer.writes, [2500, 2700])
+        for mode in FanPlan.Mode.allCases {
+            XCTAssertThrowsError(try FanSession(plan: FanPlan(mode: mode)).preflight(writer.snapshot())) {
+                XCTAssertEqual($0 as? FanStop, mode == .curve ? .idle : .busy)
+            }
+        }
+        let idle = try XCTUnwrap(FanPlan(arguments: [2, 60, 0, 80, 2800]))
+        XCTAssertThrowsError(try FanSession(plan: idle).preflight(writer.snapshot(cpu: .nan))) {
+            XCTAssertEqual($0 as? FanStop, .missing)
+        }
+        writer.modes = [1, 3]
+        XCTAssertThrowsError(try FanSession(plan: idle).preflight(writer.snapshot(cpu: 50))) {
+            XCTAssertEqual($0 as? FanStop, .busy)
+        }
+    }
+
+    func testIdleNeedsVerifiedReleaseAndDoesNotScheduleFaultRetries() {
+        XCTAssertFalse(FanStop.idle.isFault)
+        XCTAssertFalse(FanControlState.running.shouldRetry(.idle))
+        XCTAssertEqual(FanControlState.running.afterRelease(.idle, automatic: true), .idle)
+        XCTAssertEqual(FanControlState.running.afterRelease(.idle, automatic: false), .off)
+        XCTAssertEqual(FanControlState.stopping.afterRelease(.idle, automatic: true), .off)
+        XCTAssertTrue(FanControlState.idle.enabled)
+        XCTAssertTrue(FanControlState.idle.canEdit)
+        XCTAssertTrue(FanControlState.idle.shouldRetry(.missing))
     }
 
     func testInsertingNearCrowdedPointsUsesClosestGapOrExtendsCurve() throws {
@@ -1229,11 +1337,26 @@ final class FanControlTests: XCTestCase {
     }
 
     @MainActor
+    func testSavedLegacySpeedsLiftWithoutChangingTemperaturesOrHigherPoints() throws {
+        let suite = "CurveTests.\(UUID())"
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        defaults.set([40, 1000, 45, 1300, 60, 1800, 90, 4000], forKey: "fanCurvePoints")
+        let controller = FanController(defaults: defaults)
+        let expected = [40, 1350, 45, 1350, 60, 1800, 90, 4000]
+        XCTAssertEqual(controller.plan.curve.arguments, expected)
+        XCTAssertEqual(defaults.array(forKey: "fanCurvePoints") as? [Int], expected)
+        XCTAssertNil(FanCurve(arguments: [40, 1200, 50, 1000], migratingSavedCurve: true))
+        XCTAssertNil(FanCurve(arguments: [40, 1251, 50, 1450], migratingSavedCurve: true))
+        XCTAssertFalse(controller.enabled)
+    }
+
+    @MainActor
     func testSavedCurveKeepsItsPreviousPeakUntilEdited() throws {
         let suite = "CurveTests.\(UUID())"
         let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
         defer { defaults.removePersistentDomain(forName: suite) }
-        let saved = [40, 1000, 80, 3000, 90, 4000]
+        let saved = [40, 1350, 80, 3000, 90, 4000]
         defaults.set(saved, forKey: "fanCurvePoints")
         let controller = FanController(defaults: defaults)
         XCTAssertEqual(controller.plan.curve.arguments, saved)
@@ -1241,7 +1364,7 @@ final class FanControlTests: XCTestCase {
         XCTAssertEqual(controller.plan.targets(at: 90), [4000, 4320])
         XCTAssertEqual(defaults.array(forKey: "fanCurvePoints") as? [Int], saved)
         controller.plan.curve.move(2, temperature: 90, rpm: 4950)
-        XCTAssertEqual(controller.plan.curve.arguments, [40, 1000, 80, 3000, 90, 4950])
+        XCTAssertEqual(controller.plan.curve.arguments, [40, 1350, 80, 3000, 90, 4950])
         XCTAssertFalse(controller.enabled)
     }
 
@@ -1251,7 +1374,7 @@ final class FanControlTests: XCTestCase {
         let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
         defer { defaults.removePersistentDomain(forName: suite) }
         let controller = FanController(defaults: defaults)
-        controller.plan.curve.move(0, temperature: 45, rpm: 1000)
+        controller.plan.curve.move(0, temperature: 45, rpm: 0)
         controller.plan.curve.move(2, temperature: 71, rpm: 2350)
         controller.plan.curve.move(5, temperature: 88, rpm: 5000)
         XCTAssertEqual(controller.plan.curve.points.last?.rpm, 5000)

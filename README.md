@@ -99,12 +99,12 @@ The app uses undocumented hardware interfaces. See the [SMC protocol notes](http
 | Mode | Fan 1 | Fan 2 | Duration |
 | --- | --- | --- | --- |
 | Boost | 5,300 RPM | 5,724 RPM | No timer |
-| Manual | One slider from 1,000 to 5,000 RPM | 1,080–5,400 RPM | Up to 15 minutes |
-| Curve | 1,000–5,000 RPM from your curve | 1,080–5,400 RPM | No timer |
+| Manual | One slider from 1,350 to 5,000 RPM | 1,458–5,400 RPM | Up to 15 minutes |
+| Curve | 0 for automatic, or 1,350–5,000 RPM | Automatic, or 1,458–5,400 RPM | No timer |
 
-**Fan 2 follows Fan 1 at 1.08× in every mode.** For example, setting Fan 1 to 2,500 RPM gives Fan 2 a target of 2,700 RPM. SenseArc rounds down to whole RPM. This matches the automatic targets observed on a 16-inch M3 Max MacBook Pro. Other Macs may use different ratios under macOS control.
+**Fan 2 follows Fan 1 at 1.08× whenever SenseArc sets the speeds.** For example, setting Fan 1 to 2,500 RPM gives Fan 2 a target of 2,700 RPM. SenseArc rounds down to whole RPM. This matches the automatic targets observed on a 16-inch M3 Max MacBook Pro. Other Macs may use different ratios under macOS control.
 
-Manual and Curve adjust Fan 1 in 50 RPM steps. Your saved curve points still set Fan 1’s speed. SenseArc raises the pair together to respect both hardware minimums and the system targets at startup. If either fan cannot reach its target within its reported limits, SenseArc declines the pair.
+Manual and Curve adjust Fan 1 in 50 RPM steps above 1,350. Older saved points from 1,000 to 1,300 RPM move up to 1,350 RPM and keep their temperatures. SenseArc raises the pair together to respect both hardware minimums and the system targets at startup. If either fan cannot reach its target within its reported limits, SenseArc declines the pair.
 
 The panel shows each fan’s measured speed above its target. With control off, the targets preview your settings. While control is on, changes to the Manual slider or curve points apply live. Editing Manual leaves its 15-minute deadline unchanged.
 
@@ -123,6 +123,10 @@ Choose **Open Fan Log…** from the menu bar or the **…** menu in Fan control.
 ### Shape the fan curve
 
 Select **Curve** and drag a point left or right to change its temperature, or up or down to set its speed. The controls below the graph adjust the selected point by 1°C or 50 RPM. Use **+** and **−** to add or remove points. **Reset curve** restores the six defaults.
+
+**Set a point to 0 RPM to let macOS manage both fans when the Mac is cool.** Work from the leftmost point. For example, set the 40°C and 50°C points to zero for automatic cooling through 50°C. The graph and stepper jump directly between 0 and 1,350 RPM. macOS decides whether the fans actually stop.
+
+During **Curve idle**, the switch stays on and the panel shows the system targets. SenseArc checks every two seconds and can resume 3°C above the last zero point (53°C in this example), once macOS makes both fans available and the speed checks pass. If macOS parks the fans, Curve waits without logging a fault or starting the five-minute retry timer. With every point at zero, both fans stay on automatic.
 
 The orange marker and the fan helper use the higher of two readings, the [CPU average](#reading-the-cpu-bar) and the GPU average. For example, if the CPU averages 75°C, the hottest CPU sensor reads 93°C and the GPU averages 65°C, Curve uses **75°C**. If the GPU rises to 80°C, Curve uses **80°C**.
 

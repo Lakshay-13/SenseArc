@@ -26,7 +26,7 @@ extension Duration {
 extension FanStop {
     var isFault: Bool {
         switch self {
-        case .stopped, .finished, .switching, .sleep: false
+        case .stopped, .finished, .switching, .sleep, .idle: false
         default: true
         }
     }
