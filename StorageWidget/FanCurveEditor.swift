@@ -97,17 +97,13 @@ struct FanCurveEditor: View {
                 }
                 .accessibilityLabel("Point temperature")
                 .accessibilityIdentifier("curve-temperature")
-                let speeds = curve.speedSteps(at: index)
-                Stepper(value: Binding(get: { speeds.firstIndex(of: point.rpm) ?? 0 }, set: {
-                    guard speeds.indices.contains($0) else { return }
-                    curve.move(index, temperature: point.temperature, rpm: speeds[$0])
-                }), in: 0...(speeds.count - 1)) {
+                Stepper(value: Binding(get: { point.rpm }, set: {
+                    curve.move(index, temperature: point.temperature, rpm: $0)
+                }), in: curve.rpmRange(at: index), step: FanPlan.rpmStep) {
                     Text("\(point.rpm) RPM")
                 }
                 .accessibilityLabel("Fan 1 point speed")
-                .accessibilityValue("\(point.rpm) RPM")
                 .accessibilityIdentifier("curve-speed")
-                .help("0 RPM lets macOS decide when to stop the fans.")
             }
             .monospacedDigit()
         }
@@ -164,26 +160,27 @@ struct FanCurveEditor: View {
         init(size: CGSize) {
             area = CGRect(x: 46, y: 14, width: max(1, size.width - 64), height: max(1, size.height - 43))
             xScale = area.width / CGFloat(FanCurve.temperatures.upperBound - FanCurve.temperatures.lowerBound)
-            yScale = area.height / CGFloat(FanPlan.adjustableRPM.upperBound)
+            yScale = area.height / CGFloat(FanPlan.adjustableRPM.upperBound - FanPlan.adjustableRPM.lowerBound)
         }
 
         func position(_ point: FanCurve.Point) -> CGPoint {
             CGPoint(x: area.minX + CGFloat(point.temperature - FanCurve.temperatures.lowerBound) * xScale,
-                    y: area.maxY - CGFloat(point.rpm) * yScale)
+                    y: area.maxY - CGFloat(point.rpm - FanPlan.adjustableRPM.lowerBound) * yScale)
         }
 
         func draw(_ curve: FanCurve, temperature: Double?, in context: inout GraphicsContext) {
             var grid = Path()
+            let speeds = FanPlan.adjustableRPM
             let temperatures = FanCurve.temperatures
-            for speed in [0, FanCurve.minimumRPM, 2000, 3000, 4000, 5000] {
+            for speed in [speeds.lowerBound, 2000, 2500, 3000, 3500, 4000, 4500, speeds.upperBound] {
                 let y = position(.init(temperature: temperatures.lowerBound, rpm: speed)).y
                 grid.move(to: CGPoint(x: area.minX, y: y))
                 grid.addLine(to: CGPoint(x: area.maxX, y: y))
                 let label = Text("\(speed)").font(.caption2).foregroundStyle(.secondary)
                 context.draw(label, at: CGPoint(x: area.minX - 9, y: y), anchor: .trailing)
             }
-            for value in stride(from: temperatures.lowerBound, through: temperatures.upperBound, by: 10) {
-                let x = position(.init(temperature: value, rpm: 0)).x
+            for value in [temperatures.lowerBound, 70, 75, 80, 85, temperatures.upperBound] {
+                let x = position(.init(temperature: value, rpm: speeds.lowerBound)).x
                 grid.move(to: CGPoint(x: x, y: area.minY))
                 grid.addLine(to: CGPoint(x: x, y: area.maxY))
                 let label = Text("\(value)°").font(.caption2).foregroundStyle(.secondary)
@@ -192,12 +189,7 @@ struct FanCurveEditor: View {
             context.stroke(grid, with: .color(.secondary.opacity(0.2)), lineWidth: 0.6)
             var line = Path()
             line.move(to: CGPoint(x: area.minX, y: position(curve.points[0]).y))
-            for point in curve.points {
-                line.addLine(to: position(point))
-                if point.temperature == curve.idleThrough, curve.points.last?.rpm != 0 {
-                    line.addLine(to: position(.init(temperature: point.temperature, rpm: FanCurve.minimumRPM)))
-                }
-            }
+            for point in curve.points { line.addLine(to: position(point)) }
             line.addLine(to: CGPoint(x: area.maxX, y: position(curve.points[curve.points.count - 1]).y))
             var fill = line
             fill.addLine(to: CGPoint(x: area.maxX, y: area.maxY))
@@ -207,7 +199,7 @@ struct FanCurveEditor: View {
                 startPoint: CGPoint(x: 0, y: area.minY), endPoint: CGPoint(x: 0, y: area.maxY)))
             context.stroke(line, with: .color(.accentColor), style: StrokeStyle(lineWidth: 2, lineJoin: .round))
 
-            if let temperature {
+            if let temperature, temperature >= Double(temperatures.lowerBound) {
                 let x = min(area.maxX, max(area.minX, area.minX + (temperature - Double(temperatures.lowerBound)) * xScale))
                 let y = position(.init(temperature: temperatures.lowerBound, rpm: curve.rpm(at: temperature))).y
                 var marker = Path()

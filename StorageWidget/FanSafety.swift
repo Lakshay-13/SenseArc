@@ -23,7 +23,7 @@ struct FanPlan: Equatable, Sendable {
         secondRPM(for: adjustableRPM.lowerBound)...secondRPM(for: adjustableRPM.upperBound)
     ]
     var mode: Mode = .boost
-    var manualRPM = 2500
+    var manualRPM = FanPlan.adjustableRPM.lowerBound
     var curve = FanCurve()
 
     // Match the whole-RPM targets observed in automatic mode on the 16-inch M3 Max.
@@ -82,8 +82,6 @@ struct FanPlan: Equatable, Sendable {
     func targets(at temperature: Double, minimumFirstRPM: Int = 0) -> [Int] {
         if mode == .boost { return Self.boostTargets }
         let requested = mode == .manual ? manualRPM : curve.rpm(at: temperature)
-        // Zero is a preview of an automatic interval, never a manual motor target.
-        if mode == .curve && requested == 0 { return [0, 0] }
         let first = max(minimumFirstRPM, requested)
         return [first, Self.secondRPM(for: first)]
     }
@@ -131,6 +129,8 @@ struct FanSnapshot: Sendable {
     var fansResponding: Bool {
         fans.count == 2 && fans.allSatisfy { $0.valid && !$0.isSlow(for: $0.target) }
     }
+
+    var belowCurveStart: Bool { hottestProcessor < Double(FanCurve.temperatures.lowerBound) }
 
     var hottestProcessor: Double {
         max(reading.temperature(for: .cpu) ?? 0, reading.temperature(for: .gpu) ?? 0)
@@ -203,7 +203,7 @@ struct FanSession {
         guard FanPlan(arguments: plan.arguments) != nil else { throw FanStop.unsupported }
         try snapshot.validate()
         if plan.mode == .curve, snapshot.fans.allSatisfy({ $0.mode == 0 || $0.parked }),
-           snapshot.fans.contains(where: \.parked) || plan.curve.shouldIdle(at: snapshot.hottestProcessor, resuming: resuming) {
+           snapshot.fans.contains(where: \.parked) || snapshot.belowCurveStart {
             throw FanStop.idle
         }
         guard snapshot.fans.allSatisfy({ $0.mode == 0 }) else { throw FanStop.busy }
@@ -285,7 +285,7 @@ struct FanSession {
         }
         // An explicit switch cannot override a simultaneous safety failure.
         if switching { throw FanStop.switching }
-        if plan.mode == .curve, plan.curve.shouldIdle(at: snapshot.hottestProcessor, resuming: false) {
+        if plan.mode == .curve, snapshot.belowCurveStart {
             throw FanStop.idle
         }
         let next = try checkedTargets(snapshot, floor: baseline)

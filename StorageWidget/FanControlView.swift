@@ -159,7 +159,6 @@ struct FanControlView: View {
     }
 
     private var minimumHint: String? {
-        if fans.plan.mode == .curve { return "0 RPM lets macOS decide when to stop the fans." }
         guard let snapshot = fans.snapshot, fans.plan.mode != .boost else { return nil }
         let first = snapshot.minimumFirstRPM
         guard fans.plan.targets(at: Double(FanCurve.temperatures.lowerBound))[0] < first else { return nil }

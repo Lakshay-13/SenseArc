@@ -251,11 +251,8 @@ final class FanController: ObservableObject {
     }
 
     private var idleMessage: String {
-        let curve = plan.curve
-        if curve.points.last?.rpm == 0 { return "All points are at 0 RPM. macOS controls both fans." }
-        if let limit = curve.idleThrough, let snapshot,
-           curve.shouldIdle(at: snapshot.hottestProcessor, resuming: true) {
-            return "Curve can resume at \(limit + FanCurve.resumeMargin)°C when macOS allows."
+        if snapshot?.belowCurveStart == true {
+            return "Curve starts at \(FanCurve.temperatures.lowerBound)°C when macOS allows."
         }
         return FanStop.idle.message
     }
