@@ -110,7 +110,9 @@ The panel shows each fan’s measured speed above its target. With control off, 
 
 **SenseArc has no upper temperature or thermal pressure cutoff.** Manual and Boost keep their targets as temperatures rise. Above the last curve point, Curve holds that point’s speed. A low setting may provide too little cooling under load. Turn off **Fan control** to restore automatic cooling.
 
-Closing settings or hiding the widget keeps a session running. After an unexpected stop, SenseArc releases the fans and shows **Retry pending** with the next check time. Every five minutes it checks the helper, sensors, fan modes and speed limits again. A retry waits another five minutes if either fan fails a check or is currently short of its speed target under the rule below.
+Closing settings or hiding the widget keeps a session running. After an unexpected stop, SenseArc releases the fans and shows **Retry pending** with the next check time.
+
+If the helper misses an app heartbeat or goes two seconds without completing a sensor check, SenseArc retries **15 seconds** after confirming macOS has control of both fans. Other faults and unconfirmed handoffs keep the **five-minute** wait. Each retry checks the helper, sensors, fan modes, speeds and limits before resuming your selected settings. If those checks fail, SenseArc waits another five minutes.
 
 **Speed checks are per fan.** A valid reading above target or above 3,000 RPM does not end control. At or below 3,000 RPM, a fan must stay more than 100 RPM below its target for six continuous seconds to trigger a handoff. Each fan’s timer resets when it recovers. Hardware limits, target confirmation, sensor validation and firmware takeover checks apply at every speed.
 

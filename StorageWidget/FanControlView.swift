@@ -16,7 +16,7 @@ struct FanControlView: View {
                     .toggleStyle(.switch)
                     .disabled(!fans.enabled && (fans.busy || fans.configuring || !fans.helperReady || fans.blocked != nil))
                     .accessibilityIdentifier("fan-enabled")
-                    .help("Unexpected stops retry every five minutes. Turn off to cancel retries and return both fans to macOS.")
+                    .help("After a missed heartbeat or delayed sensor check, SenseArc retries 15 seconds after confirming macOS control. Other faults retry after five minutes. Turn off to cancel.")
                 if fans.hasHelper {
                     Menu {
                         Button("Open Fan Log…") { fans.showLog() }

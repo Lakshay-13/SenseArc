@@ -264,13 +264,12 @@ final class FanController: ObservableObject {
             message = "Retry paused until wake."
             return nil
         }
-        let next = Date.now.addingTimeInterval(TimeInterval(FanRetry.interval.components.seconds))
-        message = "\(reason.message) \(plan.mode.title) retry at \(next.formatted(date: .omitted, time: .standard)). Switch off to cancel."
-        retry.schedule { [weak self] in
+        let next = retry.schedule(after: reason, automatic: automatic) { [weak self] in
             guard let self, state == .waiting, !sleeping else { return }
             state = .running
             launch(releaseOnly: false, retrying: true)
         }
+        message = "\(reason.message) \(plan.mode.title) retry at \(next.formatted(date: .omitted, time: .standard)). Switch off to cancel."
         return next
     }
 

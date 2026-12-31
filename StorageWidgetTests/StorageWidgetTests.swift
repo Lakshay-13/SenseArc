@@ -1421,12 +1421,41 @@ final class FanControlTests: XCTestCase {
     }
 
     @MainActor
+    func testTimingFaultsRetryInFifteenSecondsOnlyAfterConfirmedRelease() async throws {
+        for reason in [FanStop.loopDelayed, .heartbeatTimeout] {
+            for automatic in [true, false] {
+                let seconds = automatic ? 15 : 300
+                let retry = FanRetry { delay in XCTAssertEqual(delay, .seconds(seconds)) }
+                var fired = false
+                let before = Date.now
+                let next = retry.schedule(after: reason, automatic: automatic) { fired = true }
+                XCTAssertGreaterThanOrEqual(next, before.addingTimeInterval(TimeInterval(seconds)))
+                XCTAssertLessThanOrEqual(next, Date.now.addingTimeInterval(TimeInterval(seconds)))
+                for _ in 0..<100 where !fired { try await Task.sleep(for: .milliseconds(5)) }
+                XCTAssertTrue(fired)
+            }
+        }
+    }
+
+    @MainActor
+    func testOtherFaultsAndWakeKeepFiveMinuteDelay() {
+        let retry = FanRetry()
+        defer { retry.cancel() }
+        for reason in [FanStop.changed, .busy, .stalled, .missing, .watchdogLost, .restoreFailed,
+                       .linkClosed, .linkFailed, .invalidHeartbeat, .helperUnavailable, .sleep,
+                       .refused, .higher, .settling, .unsupported] {
+            let before = Date.now
+            let next = retry.schedule(after: reason, automatic: true) { XCTFail("Unexpected retry") }
+            XCTAssertEqual(next.timeIntervalSince(before), 300, accuracy: 1, reason.rawValue)
+        }
+    }
+
+    @MainActor
     func testRetriesContinueAtFiveMinuteIntervalsPastFifteenMinutes() async throws {
         let retry = FanRetry { delay in XCTAssertEqual(delay, .seconds(300)) }
-        XCTAssertEqual(FanRetry.interval, .seconds(300))
         var attempts = 0
         for expected in 1...4 {
-            retry.schedule { attempts += 1 }
+            retry.schedule(after: .busy, automatic: true) { attempts += 1 }
             for _ in 0..<100 where attempts < expected { try await Task.sleep(for: .milliseconds(5)) }
             XCTAssertEqual(attempts, expected)
         }
@@ -1439,18 +1468,31 @@ final class FanControlTests: XCTestCase {
             try await Task.sleep(for: .milliseconds(10))
         }
         var attempts = 0
-        retry.schedule { XCTFail("Replaced retry fired") }
-        retry.schedule {
+        retry.schedule(after: .busy, automatic: true) { XCTFail("Replaced retry fired") }
+        retry.schedule(after: .busy, automatic: true) {
             attempts += 1
             // A blocked retry must wait the entire interval again.
-            retry.schedule { attempts += 1 }
+            retry.schedule(after: .stalled, automatic: true) { attempts += 1 }
         }
         for _ in 0..<100 where attempts < 2 { try await Task.sleep(for: .milliseconds(5)) }
         XCTAssertEqual(attempts, 2)
-        retry.schedule { attempts += 1 }
+        retry.schedule(after: .busy, automatic: true) { attempts += 1 }
         retry.cancel()
         try await Task.sleep(for: .milliseconds(40))
         XCTAssertEqual(attempts, 2)
+    }
+
+    @MainActor
+    func testQuickRetryCanBeCancelledOrReplacedByWake() async throws {
+        let retry = FanRetry { _ in try await Task.sleep(for: .milliseconds(10)) }
+        retry.schedule(after: .loopDelayed, automatic: true) { XCTFail("Cancelled retry fired") }
+        retry.cancel()
+        retry.schedule(after: .heartbeatTimeout, automatic: true) { XCTFail("Replaced retry fired") }
+        var attempts = 0
+        let next = retry.schedule(after: .sleep, automatic: true) { attempts += 1 }
+        XCTAssertEqual(next.timeIntervalSinceNow, 300, accuracy: 1)
+        for _ in 0..<100 where attempts == 0 { try await Task.sleep(for: .milliseconds(5)) }
+        XCTAssertEqual(attempts, 1)
     }
 
     func testRetryRequiresBothFansToBeTracking() throws {
